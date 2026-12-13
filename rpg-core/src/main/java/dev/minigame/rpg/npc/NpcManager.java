@@ -44,6 +44,7 @@ public final class NpcManager {
     public static final String NPC_TAG = "grassrpg_npc";
     public static final String BAKER_TAG = "grassrpg_baker";
     public static final String TALKER_TAG = "grassrpg_talker";
+    public static final String SHOP_TAG = "grassrpg_shop";
 
     /** The lives of all NPCs (family, routines, personalities). */
     private final Village village = new Village();
@@ -122,11 +123,36 @@ public final class NpcManager {
                 Routines.villager("home", "the " + role + "'s workplace"));
         village.generateFamily(identity, name + "'s spouse", name + "'s child", "home");
 
-        // The visible sprite: a paper-carried custom model chosen by role, standing still and always
-        // facing the player (VERTICAL billboard) so the flat art never shows its edge.
-        final int cmd = cmdForRole(role);
+        Interaction hitbox = spawnFigure(location, cmdForRole(role), name, TALKER_TAG);
+        talkerIdentity.put(hitbox.getUniqueId(), identity.id());
+        return hitbox;
+    }
+
+    /**
+     * Spawns a merchant: a shopkeeper figure whose right-click opens the market screen. Merchants
+     * don't hold conversations — they're the town's trading post.
+     */
+    public Interaction spawnMerchant(Location location, String name) {
+        if (location.getWorld() == null) {
+            return null;
+        }
+        return spawnFigure(location, dev.minigame.rpg.visual.PackTextures.NPC_MERCHANT, name, SHOP_TAG);
+    }
+
+    /** True if {@code clicked} is a merchant's hitbox. */
+    public boolean isMerchant(Entity clicked) {
+        return clicked.getScoreboardTags().contains(SHOP_TAG);
+    }
+
+    /**
+     * The shared body of a standing NPC: a paper-carried custom-model sprite that always faces the
+     * viewer (VERTICAL billboard, so the flat art never shows its edge), a floating nameplate, and an
+     * invisible {@link Interaction} hitbox tagged with {@code roleTag}, which is returned.
+     */
+    private Interaction spawnFigure(Location location, int customModelData, String name, String roleTag) {
+        World world = location.getWorld();
         world.spawn(location, ItemDisplay.class, display -> {
-            display.setItemStack(dev.minigame.rpg.visual.PackTextures.paper(cmd));
+            display.setItemStack(dev.minigame.rpg.visual.PackTextures.paper(customModelData));
             display.setBillboard(Display.Billboard.VERTICAL);
             display.setTransformation(new Transformation(
                     new Vector3f(0f, 1.0f, 0f),
@@ -134,15 +160,10 @@ public final class NpcManager {
                     new Vector3f(1.6f, 1.6f, 1.6f),
                     new AxisAngle4f(0f, 0f, 1f, 0f)));
             display.addScoreboardTag(NPC_TAG);
-            display.addScoreboardTag(TALKER_TAG);
         });
-
-        // The floating nameplate.
         world.spawn(location, org.bukkit.entity.TextDisplay.class, plate -> {
             plate.text(net.kyori.adventure.text.Component.text(name));
             plate.setBillboard(Display.Billboard.CENTER);
-            plate.setSeeThrough(false);
-            plate.setDefaultBackground(false);
             plate.setTransformation(new Transformation(
                     new Vector3f(0f, 2.2f, 0f),
                     new AxisAngle4f(0f, 0f, 1f, 0f),
@@ -150,17 +171,13 @@ public final class NpcManager {
                     new AxisAngle4f(0f, 0f, 1f, 0f)));
             plate.addScoreboardTag(NPC_TAG);
         });
-
-        // The invisible clickable hitbox that carries the conversation identity.
-        Interaction hitbox = world.spawn(location, Interaction.class, h -> {
+        return world.spawn(location, Interaction.class, h -> {
             h.setInteractionWidth(1.0f);
             h.setInteractionHeight(2.0f);
             h.setResponsive(true);
             h.addScoreboardTag(NPC_TAG);
-            h.addScoreboardTag(TALKER_TAG);
+            h.addScoreboardTag(roleTag);
         });
-        talkerIdentity.put(hitbox.getUniqueId(), identity.id());
-        return hitbox;
     }
 
     /** Maps an NPC role string to its resource-pack custom_model_data, defaulting to a villager. */

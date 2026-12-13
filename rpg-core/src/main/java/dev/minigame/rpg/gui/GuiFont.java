@@ -39,4 +39,11 @@ public final class GuiFont {
                 .append(Component.text("  " + label).color(NamedTextColor.DARK_GRAY)
                         .font(Key.key("minecraft", "default")));
     }
+
+    /** Title for the market/shop screen. */
+    public static Component shopTitle(String shopName) {
+        return Component.text("\ue003").font(GUI_FONT)
+                .append(Component.text("  " + shopName).color(NamedTextColor.DARK_GRAY)
+                        .font(Key.key("minecraft", "default")));
+    }
 }

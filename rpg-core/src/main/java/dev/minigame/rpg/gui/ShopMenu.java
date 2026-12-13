@@ -1,0 +1,187 @@
+package dev.minigame.rpg.gui;
+
+import dev.minigame.rpg.economy.Goods;
+import dev.minigame.rpg.economy.InsufficientFundsException;
+import dev.minigame.rpg.economy.Market;
+import dev.minigame.rpg.economy.Money;
+import dev.minigame.rpg.economy.TradeService;
+import dev.minigame.rpg.profile.PlayerProfile;
+import dev.minigame.rpg.visual.PackTextures;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The market screen: every {@link Goods} entry is shown with its live buy and sell price from the
+ * shared {@link Market}. Left-click buys one (shift: a stack of 8), right-click sells one (shift: 8)
+ * from the player's inventory. Prices walk with each unit traded and drift back over time, and the
+ * shop's sell spread means buying to sell straight back always loses coin. The title is the pack's
+ * shop glyph so the resource pack can draw a market-stall background.
+ */
+public final class ShopMenu implements RpgMenu {
+
+    private static final int[] GOOD_SLOTS = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
+    private static final int PURSE_SLOT = 31;
+    private static final int BULK = 8;
+
+    private final PlayerProfile profile;
+    private final Market market;
+    private final Inventory inventory;
+    private final Map<Integer, Goods.Good> slotToGood = new HashMap<>();
+    private final List<Goods.Good> goods = Goods.all();
+    private Player viewer;
+
+    public ShopMenu(PlayerProfile profile, Market market, String shopName) {
+        this.profile = profile;
+        this.market = market;
+        this.inventory = Bukkit.createInventory(this, 36, GuiFont.shopTitle(shopName));
+    }
+
+    public void open(Player player) {
+        this.viewer = player;
+        populate();
+        player.openInventory(inventory);
+    }
+
+    private void populate() {
+        inventory.clear();
+        slotToGood.clear();
+        ItemStack filler = pane();
+        for (int i = 0; i < inventory.getSize(); i++) {
+            inventory.setItem(i, filler);
+        }
+        for (int i = 0; i < goods.size() && i < GOOD_SLOTS.length; i++) {
+            Goods.Good good = goods.get(i);
+            Material mat = Material.matchMaterial(good.itemId());
+            if (mat == null) {
+                continue;
+            }
+            inventory.setItem(GOOD_SLOTS[i], icon(good, mat));
+            slotToGood.put(GOOD_SLOTS[i], good);
+        }
+        inventory.setItem(PURSE_SLOT, purseIcon());
+    }
+
+    private ItemStack icon(Goods.Good good, Material mat) {
+        ItemStack icon = new ItemStack(mat);
+        ItemMeta meta = icon.getItemMeta();
+        meta.displayName(line(good.displayName(), NamedTextColor.GOLD));
+        double mult = market.multiplier(good.itemId());
+        String trend = mult > 1.02 ? "▲ in demand" : mult < 0.98 ? "▼ glutted" : "● steady";
+        NamedTextColor trendColor = mult > 1.02 ? NamedTextColor.RED : mult < 0.98 ? NamedTextColor.GREEN
+                : NamedTextColor.GRAY;
+        List<Component> lore = new ArrayList<>();
+        lore.add(line("Buy:  " + TradeService.quoteBuy(market, good.itemId(), 1), NamedTextColor.YELLOW));
+        lore.add(line("Sell: " + TradeService.quoteSell(market, good.itemId(), 1), NamedTextColor.AQUA));
+        lore.add(line(trend, trendColor));
+        int owned = viewer == null ? 0 : count(viewer.getInventory(), mat);
+        lore.add(line("You have " + owned, NamedTextColor.GRAY));
+        lore.add(Component.empty());
+        lore.add(line("Left-click: buy 1  (shift: " + BULK + ")", NamedTextColor.DARK_GRAY));
+        lore.add(line("Right-click: sell 1  (shift: " + BULK + ")", NamedTextColor.DARK_GRAY));
+        meta.lore(lore);
+        icon.setItemMeta(meta);
+        return icon;
+    }
+
+    private ItemStack purseIcon() {
+        ItemStack purse = PackTextures.paper(PackTextures.PURSE);
+        ItemMeta meta = purse.getItemMeta();
+        meta.displayName(line("Purse: " + profile.purse().balance(), NamedTextColor.GOLD));
+        purse.setItemMeta(meta);
+        return purse;
+    }
+
+    @Override
+    public void handleClick(int rawSlot, ClickType click, Player player) {
+        Goods.Good good = slotToGood.get(rawSlot);
+        if (good == null) {
+            return;
+        }
+        Material mat = Material.matchMaterial(good.itemId());
+        if (mat == null) {
+            return;
+        }
+        switch (click) {
+            case LEFT -> buy(player, good, mat, 1);
+            case SHIFT_LEFT -> buy(player, good, mat, BULK);
+            case RIGHT -> sell(player, good, mat, 1);
+            case SHIFT_RIGHT -> sell(player, good, mat, BULK);
+            default -> {
+                return;
+            }
+        }
+        populate();
+    }
+
+    private void buy(Player player, Goods.Good good, Material mat, int quantity) {
+        Money cost;
+        try {
+            cost = TradeService.buy(profile.purse(), market, good.itemId(), quantity).amount();
+        } catch (InsufficientFundsException e) {
+            player.sendRichMessage("<red>You can't afford " + quantity + "x " + good.displayName()
+                    + " (<yellow>" + TradeService.quoteBuy(market, good.itemId(), quantity) + "<red>).");
+            return;
+        }
+        // Anything that doesn't fit is dropped at the player's feet rather than lost.
+        player.getInventory().addItem(new ItemStack(mat, quantity)).values()
+                .forEach(left -> player.getWorld().dropItem(player.getLocation(), left));
+        player.sendRichMessage("<green>Bought <white>" + quantity + "x " + good.displayName()
+                + "<green> for <yellow>" + cost + "<green>.");
+    }
+
+    private void sell(Player player, Goods.Good good, Material mat, int requested) {
+        PlayerInventory inv = player.getInventory();
+        int quantity = Math.min(requested, count(inv, mat));
+        if (quantity <= 0) {
+            player.sendRichMessage("<red>You have no " + good.displayName() + " to sell.");
+            return;
+        }
+        inv.removeItem(new ItemStack(mat, quantity));
+        Money payout = TradeService.sell(profile.purse(), market, good.itemId(), quantity).amount();
+        player.sendRichMessage("<green>Sold <white>" + quantity + "x " + good.displayName()
+                + "<green> for <yellow>" + payout + "<green>.");
+    }
+
+    /** Plain (un-renamed, un-enchanted) stacks of {@code mat} — the only kind the shop trades. */
+    private static int count(PlayerInventory inv, Material mat) {
+        ItemStack plain = new ItemStack(mat);
+        int n = 0;
+        for (ItemStack stack : inv.getStorageContents()) {
+            if (stack != null && stack.isSimilar(plain)) {
+                n += stack.getAmount();
+            }
+        }
+        return n;
+    }
+
+    private static Component line(String text, NamedTextColor color) {
+        return Component.text(text).color(color).decoration(TextDecoration.ITALIC, false);
+    }
+
+    private static ItemStack pane() {
+        ItemStack pane = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
+        ItemMeta meta = pane.getItemMeta();
+        meta.displayName(Component.text(" "));
+        pane.setItemMeta(meta);
+        return pane;
+    }
+
+    @Override
+    public Inventory getInventory() {
+        return inventory;
+    }
+}

@@ -13,6 +13,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -29,11 +30,11 @@ import java.util.Random;
  * skill would yield. Clicking a recipe crafts it via {@link CraftExecutor} and refreshes the screen.
  * The window title is the job's {@link GuiFont} glyph so the resource pack draws a custom background.
  *
- * <p>Implements {@link InventoryHolder} so {@link GuiListener} can recognise our inventory and route
+ * <p>Implements {@link RpgMenu} (an {@link InventoryHolder}) so {@link GuiListener} can recognise our inventory and route
  * clicks here; the GUI is non-interactive except for the recipe slots (the listener cancels drags and
  * item movement so nothing can be stolen).
  */
-public final class CraftingMenu implements InventoryHolder {
+public final class CraftingMenu implements RpgMenu {
 
     private static final int[] RECIPE_SLOTS = {10, 11, 12, 13, 14, 15, 16};
 
@@ -43,6 +44,7 @@ public final class CraftingMenu implements InventoryHolder {
     private final List<Recipe> recipes;
     private final Map<Integer, Recipe> slotToRecipe = new HashMap<>();
     private final Inventory inventory;
+    private final Random rng = new Random();
 
     public CraftingMenu(PlayerProfile profile, XpCurve curve, String skillId) {
         this.profile = profile;
@@ -122,7 +124,8 @@ public final class CraftingMenu implements InventoryHolder {
     }
 
     /** Route a click on {@code rawSlot} to a craft attempt; refreshes the screen afterwards. */
-    public void handleClick(int rawSlot, Player player, Random rng) {
+    @Override
+    public void handleClick(int rawSlot, ClickType click, Player player) {
         Recipe recipe = slotToRecipe.get(rawSlot);
         if (recipe == null) {
             return;

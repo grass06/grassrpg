@@ -66,4 +66,35 @@ class TradeServiceTest {
         assertThrows(IllegalArgumentException.class, () -> TradeService.buy(purse, m, "bread", 0));
         assertThrows(IllegalArgumentException.class, () -> TradeService.sell(purse, m, "bread", -3));
     }
+
+    @Test
+    void buyingThenSellingBackNeverProfits() {
+        for (int n : new int[] {1, 10, 25, 50, 64, 200}) {
+            Market m = marketWithBread();
+            Purse purse = new Purse(Money.of(10, 0, 0, 0));
+            Money start = purse.balance();
+            TradeService.buy(purse, m, "bread", n);
+            TradeService.sell(purse, m, "bread", n);
+            assertTrue(purse.balance().compareTo(start) < 0,
+                    "round-tripping " + n + " loaves must lose money, not make it");
+        }
+    }
+
+    @Test
+    void sellingPaysLessThanBuyingAtTheSamePrice() {
+        Market m = marketWithBread();
+        m.register("sword", Money.ofCopper(1000));
+        assertEquals(Money.ofCopper(1000), TradeService.quoteBuy(m, "sword", 1));
+        assertEquals(Money.ofCopper(800), TradeService.quoteSell(m, "sword", 1));
+    }
+
+    @Test
+    void quotesMatchWhatTheTradeActuallyMoves() {
+        Market m = marketWithBread();
+        Money quoted = TradeService.quoteBuy(m, "bread", 30);
+        Purse purse = new Purse(Money.ofCopper(10_000));
+        assertEquals(quoted, TradeService.buy(purse, m, "bread", 30).amount());
+        Money quotedSell = TradeService.quoteSell(m, "bread", 30);
+        assertEquals(quotedSell, TradeService.sell(new Purse(), m, "bread", 30).amount());
+    }
 }

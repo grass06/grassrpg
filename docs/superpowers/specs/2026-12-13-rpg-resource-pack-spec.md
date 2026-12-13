@@ -206,13 +206,17 @@ This section is the TODO that converts "art exists" into "art shows up in game."
   `paper(cmd)` factory. The **baker NPC** now renders via `PackTextures.paper(NPC_BAKER)` as the
   reference wiring (plugin builds + enables clean).
 - ✅ `resourcepack/build.py` (+ `build.sh`) zips a ready pack (pack.mcmeta at root, READMEs excluded).
+- ✅ **Talking NPCs** are `ItemDisplay` + `paper` + a role-mapped `npc_*` CMD (VERTICAL billboard),
+  with a `TextDisplay` nameplate and an `Interaction` hitbox. **Merchants** (`/rpg npc merchant`)
+  use `npc_merchant` the same way. The **combat dummy** is an `ItemDisplay` of `combat_dummy` (2110).
+- ✅ **Crafting GUI** (`/rpg craft`, title glyph `U+E000..U+E002`) and **shop GUI** (merchant
+  right-click or admin `/rpg shop`, title glyph `U+E003`, `purse` CMD as the balance widget).
 
 **Still to do (needs an in-game client to validate — recommend testing the pack first):**
-- Convert the **talking villagers** (`Villager` mob) and **combat dummy** (`BlockDisplay`) to
-  `ItemDisplay` + `paper` + their CMD (`npc_*`, 2110). Talkers will also need a `TextDisplay` for the
-  floating name the mob gave for free.
-- Crafting/shop **GUIs**: open a real inventory whose title is the GUI glyph (`U+E000..`), with
-  slots holding widget-CMD `paper` items; tune the font ascent/height so the panel lines up.
+- Tune the font ascent/height so the GUI panels line up with the slots; tune sprite scale/height
+  (`1.6×`, raised 1.0 block) and nameplate height (2.2) once seen in-game.
+- Use the widget CMDs (`btn_*`, `quality_star_*`, `meter_*`) inside the GUIs instead of vanilla
+  items/glass panes once the background alignment is known.
 - Tint `banner_kingdom_generic` per kingdom; show coin/job/title icons where useful.
 - **Serve the pack**: host `GrassRPG-resourcepack.zip` and set the server `resource-pack` URL (or a
   `/rpg pack` command). On SwiftServers, host the file and point `server.properties` at its URL.

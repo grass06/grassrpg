@@ -15,19 +15,40 @@ public final class TradeService {
     public record Trade(Money amount, Money newUnitPrice) {
     }
 
-    public static Trade buy(Purse purse, Market market, String goodId, int quantity) {
+    /** Percent of the walking market price a shop pays when it buys from a player. */
+    public static final int SELL_PERCENT = 80;
+
+    /** What buying {@code quantity} units would cost right now (each unit nudging the price up). */
+    public static Money quoteBuy(Market market, String goodId, int quantity) {
         requirePositive(quantity);
-        Money cost = market.price(goodId).times(quantity);
+        return market.quote(goodId, quantity, true);
+    }
+
+    /**
+     * What selling {@code quantity} units would pay right now: the walking-down price less the shop's
+     * spread. The spread plus per-unit walking means buying and immediately selling back always loses
+     * coin, so the market can't be farmed for money.
+     */
+    public static Money quoteSell(Market market, String goodId, int quantity) {
+        requirePositive(quantity);
+        return Money.ofCopper(market.quote(goodId, quantity, false).copper() * SELL_PERCENT / 100);
+    }
+
+    public static Trade buy(Purse purse, Market market, String goodId, int quantity) {
+        Money cost = quoteBuy(market, goodId, quantity);
         purse.withdraw(cost); // throws InsufficientFundsException before the market changes
-        market.buy(goodId, quantity);
+        for (int i = 0; i < quantity; i++) {
+            market.buy(goodId, 1);
+        }
         return new Trade(cost, market.price(goodId));
     }
 
     public static Trade sell(Purse purse, Market market, String goodId, int quantity) {
-        requirePositive(quantity);
-        Money payout = market.price(goodId).times(quantity);
+        Money payout = quoteSell(market, goodId, quantity);
         purse.deposit(payout);
-        market.sell(goodId, quantity);
+        for (int i = 0; i < quantity; i++) {
+            market.sell(goodId, 1);
+        }
         market.mint(payout); // new coin entering circulation
         return new Trade(payout, market.price(goodId));
     }

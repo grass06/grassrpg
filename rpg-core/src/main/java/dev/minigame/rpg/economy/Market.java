@@ -71,6 +71,57 @@ public final class Market {
         return total;
     }
 
+    /**
+     * The total for trading {@code quantity} units one at a time — each unit moving the price before
+     * the next — without changing the market. Buying walks the price up, selling walks it down, so a
+     * large order pays (or earns) progressively worse prices instead of one flat rate.
+     */
+    public Money quote(String id, int quantity, boolean buying) {
+        requirePositive(quantity);
+        Good g = require(id);
+        double m = g.multiplier;
+        long total = 0;
+        for (int i = 0; i < quantity; i++) {
+            total += Math.round(g.base.copper() * m * inflationIndex);
+            m = clampMultiplier(m * (buying ? 1.0 + UNIT_ELASTICITY : 1.0 - UNIT_ELASTICITY));
+        }
+        return Money.ofCopper(total);
+    }
+
+    /** The market's mutable state — each good's price multiplier and the inflation index. */
+    public record Snapshot(Map<String, Double> multipliers, double inflationIndex) {
+        public Snapshot {
+            multipliers = Map.copyOf(multipliers);
+        }
+    }
+
+    public Snapshot snapshot() {
+        Map<String, Double> m = new java.util.HashMap<>();
+        goods.forEach((id, g) -> m.put(id, g.multiplier));
+        return new Snapshot(m, inflationIndex);
+    }
+
+    /**
+     * Restores saved state onto the registered goods. Goods no longer sold are ignored, missing ones
+     * keep their base price, and multipliers are clamped in case the bounds changed since the save.
+     */
+    public void restore(Snapshot snapshot) {
+        snapshot.multipliers().forEach((id, mult) -> {
+            Good g = goods.get(id);
+            if (g != null && Double.isFinite(mult)) {
+                g.multiplier = clampMultiplier(mult);
+            }
+        });
+        if (Double.isFinite(snapshot.inflationIndex()) && snapshot.inflationIndex() > 0) {
+            inflationIndex = snapshot.inflationIndex();
+        }
+    }
+
+    /** True if {@code id} is a registered good. */
+    public boolean has(String id) {
+        return goods.containsKey(id);
+    }
+
     /** Relaxes every good's price one step back toward its base (call on a slow timer). */
     public void decayTick() {
         for (Good g : goods.values()) {

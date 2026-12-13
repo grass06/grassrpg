@@ -61,6 +61,9 @@ public final class SqliteWorldStore implements AutoCloseable {
                     + "defender TEXT NOT NULL, state TEXT NOT NULL, outcome TEXT)");
             st.executeUpdate("CREATE TABLE IF NOT EXISTS reputation (player_id TEXT NOT NULL, "
                     + "faction_id TEXT NOT NULL, score INTEGER NOT NULL, PRIMARY KEY (player_id, faction_id))");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS market_goods (good_id TEXT PRIMARY KEY, "
+                    + "multiplier REAL NOT NULL)");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS market_meta (k TEXT PRIMARY KEY, v REAL NOT NULL)");
         }
     }
 
@@ -255,6 +258,65 @@ public final class SqliteWorldStore implements AutoCloseable {
         } catch (SQLException ignored) {
             // nothing to do
         }
+    }
+
+    /** Persists the market's price multipliers and inflation index (whole-table rewrite). */
+    public synchronized void saveMarket(dev.minigame.rpg.economy.Market market) {
+        var snap = market.snapshot();
+        try {
+            connection.setAutoCommit(false);
+            try (Statement st = connection.createStatement()) {
+                st.executeUpdate("DELETE FROM market_goods");
+                st.executeUpdate("DELETE FROM market_meta");
+            }
+            try (var ps = connection.prepareStatement("INSERT INTO market_goods (good_id, multiplier) VALUES (?, ?)")) {
+                for (var e : snap.multipliers().entrySet()) {
+                    ps.setString(1, e.getKey());
+                    ps.setDouble(2, e.getValue());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            try (var ps = connection.prepareStatement("INSERT INTO market_meta (k, v) VALUES ('inflation', ?)")) {
+                ps.setDouble(1, snap.inflationIndex());
+                ps.executeUpdate();
+            }
+            connection.commit();
+        } catch (SQLException e) {
+            try {
+                connection.rollback();
+            } catch (SQLException ignored) {
+                // nothing more we can do
+            }
+            throw new IllegalStateException("Could not save the market", e);
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // connection is unusable anyway
+            }
+        }
+    }
+
+    /** Restores saved market state onto {@code market}; a fresh database leaves it at base prices. */
+    public synchronized void loadMarket(dev.minigame.rpg.economy.Market market) {
+        java.util.Map<String, Double> mults = new java.util.HashMap<>();
+        double inflation = market.inflationIndex();
+        try (Statement st = connection.createStatement()) {
+            try (var rs = st.executeQuery("SELECT good_id, multiplier FROM market_goods")) {
+                while (rs.next()) {
+                    mults.put(rs.getString(1), rs.getDouble(2));
+                }
+            }
+            try (var rs = st.executeQuery("SELECT v FROM market_meta WHERE k = 'inflation'")) {
+                if (rs.next()) {
+                    inflation = rs.getDouble(1);
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not load the market", e);
+        }
+        market.restore(new dev.minigame.rpg.economy.Market.Snapshot(mults, inflation));
     }
 
     @Override

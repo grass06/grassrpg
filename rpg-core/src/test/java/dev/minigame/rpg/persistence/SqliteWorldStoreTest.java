@@ -108,4 +108,21 @@ class SqliteWorldStoreTest {
         assertEquals(dev.minigame.rpg.kingdom.WarState.ENDED, loaded.state());
         assertEquals(WarOutcome.ATTACKER_VICTORY, loaded.outcome().orElseThrow());
     }
+
+    @Test
+    void savesAndReloadsTheMarket(@TempDir Path dir) {
+        Path db = dir.resolve("world.db");
+        dev.minigame.rpg.economy.Market market = dev.minigame.rpg.economy.Goods.newMarket();
+        market.buy("minecraft:bread", 40);
+        market.mint(Money.ofCopper(200_000_000));
+        try (SqliteWorldStore store = new SqliteWorldStore(db)) {
+            store.saveMarket(market);
+        }
+        dev.minigame.rpg.economy.Market reloaded = dev.minigame.rpg.economy.Goods.newMarket();
+        try (SqliteWorldStore store = new SqliteWorldStore(db)) {
+            store.loadMarket(reloaded);
+        }
+        assertEquals(market.price("minecraft:bread"), reloaded.price("minecraft:bread"));
+        assertEquals(market.inflationIndex(), reloaded.inflationIndex(), 1e-12);
+    }
 }

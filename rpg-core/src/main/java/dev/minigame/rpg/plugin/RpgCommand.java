@@ -57,10 +57,12 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     private final XpCurve curve;
     private final ConversationManager conversations;
     private final ReputationService reputation;
+    private final dev.minigame.rpg.economy.Market market;
     private final Random rng = new Random();
 
     public RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, DummyManager dummies,
-                      XpCurve curve, ConversationManager conversations, ReputationService reputation) {
+                      XpCurve curve, ConversationManager conversations, ReputationService reputation,
+                      dev.minigame.rpg.economy.Market market) {
         this.plugin = plugin;
         this.profiles = profiles;
         this.npcs = npcs;
@@ -68,6 +70,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
         this.curve = curve;
         this.conversations = conversations;
         this.reputation = reputation;
+        this.market = market;
     }
 
     @Override
@@ -83,6 +86,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             case "craft" -> craft(sender, args);
             case "recipes" -> recipes(sender);
             case "npc" -> npc(sender, args);
+            case "shop", "market" -> shop(sender);
             case "leave" -> leaveConversation(sender);
             case "dummy" -> dummy(sender, args);
             case "give" -> give(sender, args);
@@ -334,7 +338,26 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
                     + "), with a family and a daily routine. Right-click to talk; say <white>bye<green> to leave.");
             return;
         }
-        sender.sendRichMessage("<red>Usage: /rpg npc spawn  |  /rpg npc talker [name] [role...]");
+        if (args.length >= 2 && args[1].equalsIgnoreCase("merchant")) {
+            String name = args.length >= 3 ? joinFrom(args, 2) : "Merchant";
+            npcs.spawnMerchant(player.getLocation(), name);
+            sender.sendRichMessage("<green>Spawned merchant <white>" + name + "<green>. Right-click to trade.");
+            return;
+        }
+        sender.sendRichMessage("<red>Usage: /rpg npc spawn  |  /rpg npc talker [name] [role...]  |  /rpg npc merchant [name]");
+    }
+
+    /** Admin shortcut to the market screen; players trade by visiting a merchant NPC. */
+    private void shop(CommandSender sender) {
+        if (!sender.hasPermission("rpg.admin")) {
+            sender.sendRichMessage("<yellow>Find a merchant to trade — right-click one in town.");
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            sender.sendRichMessage("<red>Only players can trade.");
+            return;
+        }
+        new dev.minigame.rpg.gui.ShopMenu(profileOf(player), market, "Market").open(player);
     }
 
     private void leaveConversation(CommandSender sender) {
@@ -413,7 +436,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     private void help(CommandSender sender) {
         sender.sendRichMessage("<gold>GrassRPG <gray>— <white>balance<gray>, <white>pay<gray>, <white>skills<gray>, <white>rep<gray>, <white>job<gray>, <white>recipes<gray>, <white>craft <id><gray>, <white>bake");
         if (sender.hasPermission("rpg.admin")) {
-            sender.sendRichMessage("<dark_gray>admin: /rpg give <amount>, /rpg addxp <skill> <amount>, /rpg npc spawn, /rpg dummy spawn");
+            sender.sendRichMessage("<dark_gray>admin: /rpg give <amount>, /rpg addxp <skill> <amount>, /rpg npc spawn|talker|merchant, /rpg dummy spawn, /rpg shop");
         }
     }
 
@@ -452,6 +475,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
                 subs.add("addxp");
                 subs.add("npc");
                 subs.add("dummy");
+                subs.add("shop");
             }
             return prefix(subs, args[0]);
         }
@@ -471,7 +495,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             return prefix(ids, args[2]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("npc") && sender.hasPermission("rpg.admin")) {
-            return prefix(new ArrayList<>(List.of("spawn", "talker")), args[1]);
+            return prefix(new ArrayList<>(List.of("spawn", "talker", "merchant")), args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("dummy") && sender.hasPermission("rpg.admin")) {
             return prefix(new ArrayList<>(List.of("spawn")), args[1]);

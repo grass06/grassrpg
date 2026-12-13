@@ -85,4 +85,32 @@ class MarketTest {
         assertThrows(IllegalArgumentException.class, () -> market().buy("bread", 0));
         assertThrows(IllegalArgumentException.class, () -> market().sell("bread", -1));
     }
+
+    @Test
+    void snapshotAndRestoreCarryPricesAcrossARestart() {
+        Market a = new Market();
+        a.register("bread", Money.ofCopper(100));
+        a.register("wheat", Money.ofCopper(20));
+        a.buy("bread", 30);
+        a.mint(Money.ofCopper(50_000_000));
+        Market.Snapshot snap = a.snapshot();
+
+        Market b = new Market();
+        b.register("bread", Money.ofCopper(100));
+        b.register("wheat", Money.ofCopper(20));
+        b.restore(snap);
+        assertEquals(a.price("bread"), b.price("bread"));
+        assertEquals(a.price("wheat"), b.price("wheat"));
+        assertEquals(a.inflationIndex(), b.inflationIndex(), 1e-12);
+    }
+
+    @Test
+    void restoreIgnoresGoodsNoLongerSoldAndClampsBadValues() {
+        Market m = new Market();
+        m.register("bread", Money.ofCopper(100));
+        m.restore(new Market.Snapshot(java.util.Map.of("bread", 99.0, "retired_good", 2.0), 1.5));
+        assertEquals(Market.MAX_MULTIPLIER, m.multiplier("bread"), 1e-9);
+        assertFalse(m.has("retired_good"));
+        assertEquals(1.5, m.inflationIndex(), 1e-12);
+    }
 }

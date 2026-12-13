@@ -60,6 +60,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private ConversationManager conversations;
     private ReputationService reputation;
     private SqliteWorldStore worldStore;
+    /** The shared market every merchant trades against. */
+    private final dev.minigame.rpg.economy.Market market = dev.minigame.rpg.economy.Goods.newMarket();
+    private BukkitTask marketTask;
     private BukkitTask conversationTimeoutTask;
 
     /** The faction id ordinary village NPCs regard the player by, until they belong to a kingdom. */
@@ -97,6 +100,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             worldStore = new SqliteWorldStore(getDataFolder().toPath().resolve("world.db"));
             worldStore.load(kingdoms, claims, wars, titles, reputation);
             getLogger().info("Loaded " + kingdoms.count() + " kingdom(s) from storage.");
+            worldStore.loadMarket(market);
         } catch (RuntimeException e) {
             getLogger().severe("Could not load world state (continuing with an empty world): " + e.getMessage());
         }
@@ -110,7 +114,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         conversations = new ConversationManager(this, dialogueService, historyTurns);
         getServer().getPluginManager().registerEvents(conversations, this);
         getServer().getPluginManager().registerEvents(
-                new dev.minigame.rpg.gui.GuiListener(profiles, xpCurve), this);
+                new dev.minigame.rpg.gui.GuiListener(), this);
         getLogger().info(chatClient != null
                 ? "NPC dialogue: LLM enabled (" + dialogueConfig.model() + ")."
                 : "NPC dialogue: local only (no LLM key set).");
@@ -124,7 +128,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             profiles.load(p.getUniqueId(), p.getName());
         }
 
-        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve, conversations, reputation);
+        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve, conversations, reputation, market);
         var rpg = getCommand("rpg");
         if (rpg != null) {
             rpg.setExecutor(command);
@@ -148,6 +152,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 .runTaskTimer(this, dummies::tick, dummies.tickPeriod(), dummies.tickPeriod());
         conversationTimeoutTask = getServer().getScheduler()
                 .runTaskTimer(this, conversations::tickTimeouts, 20L * 10L, 20L * 10L);
+        // Prices drift back toward base once a minute, so a rush on bread fades over ~an hour.
+        marketTask = getServer().getScheduler()
+                .runTaskTimer(this, market::decayTick, 20L * 60L, 20L * 60L);
 
         getLogger().info("GrassRPG core enabled.");
     }
@@ -165,6 +172,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         if (conversationTimeoutTask != null) {
             conversationTimeoutTask.cancel();
+        }
+        if (marketTask != null) {
+            marketTask.cancel();
         }
         if (npcs != null) {
             npcs.despawnAll(getServer().getWorlds());
@@ -188,6 +198,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         if (worldStore != null) {
             worldStore.save(kingdoms, claims, wars, titles, reputation);
+            worldStore.saveMarket(market);
         }
     }
 
@@ -204,6 +215,14 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             if (!conversations.isTalking(player.getUniqueId())) {
                 conversations.start(player, buildPersona(identityId, player));
             }
+            return;
+        }
+        if (npcs.isMerchant(event.getRightClicked())) {
+            event.setCancelled(true);
+            Player player = event.getPlayer();
+            PlayerProfile profile = profiles.get(player.getUniqueId())
+                    .orElseGet(() -> profiles.load(player.getUniqueId(), player.getName()));
+            new dev.minigame.rpg.gui.ShopMenu(profile, market, "Market").open(player);
             return;
         }
         if (npcs.handleRightClick(event.getPlayer(), event.getRightClicked())) {
