@@ -63,6 +63,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     /** The shared market every merchant trades against. */
     private final dev.minigame.rpg.economy.Market market = dev.minigame.rpg.economy.Goods.newMarket();
     private BukkitTask marketTask;
+    private dev.minigame.rpg.gui.Shops shops;
     private BukkitTask conversationTimeoutTask;
 
     /** The faction id ordinary village NPCs regard the player by, until they belong to a kingdom. */
@@ -128,7 +129,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             profiles.load(p.getUniqueId(), p.getName());
         }
 
-        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve, conversations, reputation, market);
+        shops = new dev.minigame.rpg.gui.Shops(market, reputation, VILLAGE_FACTION);
+        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve, conversations, reputation, shops);
         var rpg = getCommand("rpg");
         if (rpg != null) {
             rpg.setExecutor(command);
@@ -222,7 +224,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             Player player = event.getPlayer();
             PlayerProfile profile = profiles.get(player.getUniqueId())
                     .orElseGet(() -> profiles.load(player.getUniqueId(), player.getName()));
-            new dev.minigame.rpg.gui.ShopMenu(profile, market, "Market").open(player);
+            shops.open(player, profile, "Market");
             return;
         }
         if (npcs.handleRightClick(event.getPlayer(), event.getRightClicked())) {

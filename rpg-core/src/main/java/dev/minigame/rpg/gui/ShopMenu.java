@@ -5,6 +5,7 @@ import dev.minigame.rpg.economy.InsufficientFundsException;
 import dev.minigame.rpg.economy.Market;
 import dev.minigame.rpg.economy.Money;
 import dev.minigame.rpg.economy.TradeService;
+import dev.minigame.rpg.economy.TradeTerms;
 import dev.minigame.rpg.profile.PlayerProfile;
 import dev.minigame.rpg.visual.PackTextures;
 import net.kyori.adventure.text.Component;
@@ -42,11 +43,15 @@ public final class ShopMenu implements RpgMenu {
     private final Inventory inventory;
     private final Map<Integer, Goods.Good> slotToGood = new HashMap<>();
     private final List<Goods.Good> goods = Goods.all();
+    private final Shops shops;
     private Player viewer;
+    /** The deal on offer, re-read from the player's standing on every refresh. */
+    private TradeTerms terms = TradeTerms.STANDARD;
 
-    public ShopMenu(PlayerProfile profile, Market market, String shopName) {
+    ShopMenu(PlayerProfile profile, Market market, String shopName, Shops shops) {
         this.profile = profile;
         this.market = market;
+        this.shops = shops;
         this.inventory = Bukkit.createInventory(this, 36, GuiFont.shopTitle(shopName));
     }
 
@@ -59,6 +64,9 @@ public final class ShopMenu implements RpgMenu {
     private void populate() {
         inventory.clear();
         slotToGood.clear();
+        if (viewer != null) {
+            terms = shops.terms(viewer).orElse(TradeTerms.STANDARD);
+        }
         ItemStack filler = pane();
         for (int i = 0; i < inventory.getSize(); i++) {
             inventory.setItem(i, filler);
@@ -84,8 +92,8 @@ public final class ShopMenu implements RpgMenu {
         NamedTextColor trendColor = mult > 1.02 ? NamedTextColor.RED : mult < 0.98 ? NamedTextColor.GREEN
                 : NamedTextColor.GRAY;
         List<Component> lore = new ArrayList<>();
-        lore.add(line("Buy:  " + TradeService.quoteBuy(market, good.itemId(), 1), NamedTextColor.YELLOW));
-        lore.add(line("Sell: " + TradeService.quoteSell(market, good.itemId(), 1), NamedTextColor.AQUA));
+        lore.add(line("Buy:  " + TradeService.quoteBuy(market, good.itemId(), 1, terms), NamedTextColor.YELLOW));
+        lore.add(line("Sell: " + TradeService.quoteSell(market, good.itemId(), 1, terms), NamedTextColor.AQUA));
         lore.add(line(trend, trendColor));
         int owned = viewer == null ? 0 : count(viewer.getInventory(), mat);
         lore.add(line("You have " + owned, NamedTextColor.GRAY));
@@ -101,12 +109,26 @@ public final class ShopMenu implements RpgMenu {
         ItemStack purse = PackTextures.paper(PackTextures.PURSE);
         ItemMeta meta = purse.getItemMeta();
         meta.displayName(line("Purse: " + profile.purse().balance(), NamedTextColor.GOLD));
+        if (viewer != null) {
+            int discount = 100 - terms.buyPercent();
+            String deal = discount > 0 ? discount + "% off purchases"
+                    : discount < 0 ? (-discount) + "% markup" : "standard prices";
+            meta.lore(List.of(
+                    line("Standing: " + Shops.pretty(shops.tier(viewer)) + " (" + deal + ")", NamedTextColor.GRAY),
+                    line("Trading here earns the merchants' goodwill.", NamedTextColor.DARK_GRAY)));
+        }
         purse.setItemMeta(meta);
         return purse;
     }
 
     @Override
     public void handleClick(int rawSlot, ClickType click, Player player) {
+        if (shops.terms(player).isEmpty()) {
+            player.closeInventory(); // standing collapsed while browsing
+            player.sendRichMessage("<red>The merchant has stopped dealing with you.");
+            return;
+        }
+        terms = shops.terms(player).get();
         Goods.Good good = slotToGood.get(rawSlot);
         if (good == null) {
             return;
@@ -130,10 +152,10 @@ public final class ShopMenu implements RpgMenu {
     private void buy(Player player, Goods.Good good, Material mat, int quantity) {
         Money cost;
         try {
-            cost = TradeService.buy(profile.purse(), market, good.itemId(), quantity).amount();
+            cost = TradeService.buy(profile.purse(), market, good.itemId(), quantity, terms).amount();
         } catch (InsufficientFundsException e) {
             player.sendRichMessage("<red>You can't afford " + quantity + "x " + good.displayName()
-                    + " (<yellow>" + TradeService.quoteBuy(market, good.itemId(), quantity) + "<red>).");
+                    + " (<yellow>" + TradeService.quoteBuy(market, good.itemId(), quantity, terms) + "<red>).");
             return;
         }
         // Anything that doesn't fit is dropped at the player's feet rather than lost.
@@ -141,6 +163,7 @@ public final class ShopMenu implements RpgMenu {
                 .forEach(left -> player.getWorld().dropItem(player.getLocation(), left));
         player.sendRichMessage("<green>Bought <white>" + quantity + "x " + good.displayName()
                 + "<green> for <yellow>" + cost + "<green>.");
+        shops.recordTrade(player, cost);
     }
 
     private void sell(Player player, Goods.Good good, Material mat, int requested) {
@@ -150,10 +173,16 @@ public final class ShopMenu implements RpgMenu {
             player.sendRichMessage("<red>You have no " + good.displayName() + " to sell.");
             return;
         }
+        if (TradeService.quoteSell(market, good.itemId(), quantity, terms).isZero()) {
+            player.sendRichMessage("<red>The merchant won't pay anything for that few " + good.displayName()
+                    + ". Bring more.");
+            return;
+        }
         inv.removeItem(new ItemStack(mat, quantity));
-        Money payout = TradeService.sell(profile.purse(), market, good.itemId(), quantity).amount();
+        Money payout = TradeService.sell(profile.purse(), market, good.itemId(), quantity, terms).amount();
         player.sendRichMessage("<green>Sold <white>" + quantity + "x " + good.displayName()
                 + "<green> for <yellow>" + payout + "<green>.");
+        shops.recordTrade(player, payout);
     }
 
     /** Plain (un-renamed, un-enchanted) stacks of {@code mat} — the only kind the shop trades. */

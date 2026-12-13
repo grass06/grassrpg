@@ -15,27 +15,45 @@ public final class TradeService {
     public record Trade(Money amount, Money newUnitPrice) {
     }
 
-    /** Percent of the walking market price a shop pays when it buys from a player. */
-    public static final int SELL_PERCENT = 80;
+    /** Percent of the walking market price a shop pays a stranger when it buys from them. */
+    public static final int SELL_PERCENT = TradeTerms.STANDARD.sellPercent();
 
-    /** What buying {@code quantity} units would cost right now (each unit nudging the price up). */
+    /** What buying {@code quantity} units would cost a stranger right now. */
     public static Money quoteBuy(Market market, String goodId, int quantity) {
+        return quoteBuy(market, goodId, quantity, TradeTerms.STANDARD);
+    }
+
+    /** What selling {@code quantity} units would pay a stranger right now. */
+    public static Money quoteSell(Market market, String goodId, int quantity) {
+        return quoteSell(market, goodId, quantity, TradeTerms.STANDARD);
+    }
+
+    /** What buying {@code quantity} units would cost under {@code terms} (each unit nudging the price up). */
+    public static Money quoteBuy(Market market, String goodId, int quantity, TradeTerms terms) {
         requirePositive(quantity);
-        return market.quote(goodId, quantity, true);
+        return terms.charge(market.quote(goodId, quantity, true));
     }
 
     /**
-     * What selling {@code quantity} units would pay right now: the walking-down price less the shop's
-     * spread. The spread plus per-unit walking means buying and immediately selling back always loses
-     * coin, so the market can't be farmed for money.
+     * What selling {@code quantity} units would pay under {@code terms}: the walking-down price less
+     * the merchant's spread. Because the spread always favours the merchant and prices walk with each
+     * unit, buying and immediately selling back always loses coin, so the market can't be farmed.
      */
-    public static Money quoteSell(Market market, String goodId, int quantity) {
+    public static Money quoteSell(Market market, String goodId, int quantity, TradeTerms terms) {
         requirePositive(quantity);
-        return Money.ofCopper(market.quote(goodId, quantity, false).copper() * SELL_PERCENT / 100);
+        return terms.payout(market.quote(goodId, quantity, false));
     }
 
     public static Trade buy(Purse purse, Market market, String goodId, int quantity) {
-        Money cost = quoteBuy(market, goodId, quantity);
+        return buy(purse, market, goodId, quantity, TradeTerms.STANDARD);
+    }
+
+    public static Trade sell(Purse purse, Market market, String goodId, int quantity) {
+        return sell(purse, market, goodId, quantity, TradeTerms.STANDARD);
+    }
+
+    public static Trade buy(Purse purse, Market market, String goodId, int quantity, TradeTerms terms) {
+        Money cost = quoteBuy(market, goodId, quantity, terms);
         purse.withdraw(cost); // throws InsufficientFundsException before the market changes
         for (int i = 0; i < quantity; i++) {
             market.buy(goodId, 1);
@@ -43,8 +61,8 @@ public final class TradeService {
         return new Trade(cost, market.price(goodId));
     }
 
-    public static Trade sell(Purse purse, Market market, String goodId, int quantity) {
-        Money payout = quoteSell(market, goodId, quantity);
+    public static Trade sell(Purse purse, Market market, String goodId, int quantity, TradeTerms terms) {
+        Money payout = quoteSell(market, goodId, quantity, terms);
         purse.deposit(payout);
         for (int i = 0; i < quantity; i++) {
             market.sell(goodId, 1);

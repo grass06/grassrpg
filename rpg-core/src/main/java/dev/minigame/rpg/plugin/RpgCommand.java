@@ -57,12 +57,12 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     private final XpCurve curve;
     private final ConversationManager conversations;
     private final ReputationService reputation;
-    private final dev.minigame.rpg.economy.Market market;
+    private final dev.minigame.rpg.gui.Shops shops;
     private final Random rng = new Random();
 
     public RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, DummyManager dummies,
                       XpCurve curve, ConversationManager conversations, ReputationService reputation,
-                      dev.minigame.rpg.economy.Market market) {
+                      dev.minigame.rpg.gui.Shops shops) {
         this.plugin = plugin;
         this.profiles = profiles;
         this.npcs = npcs;
@@ -70,7 +70,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
         this.curve = curve;
         this.conversations = conversations;
         this.reputation = reputation;
-        this.market = market;
+        this.shops = shops;
     }
 
     @Override
@@ -357,7 +357,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             sender.sendRichMessage("<red>Only players can trade.");
             return;
         }
-        new dev.minigame.rpg.gui.ShopMenu(profileOf(player), market, "Market").open(player);
+        shops.open(player, profileOf(player), "Market");
     }
 
     private void leaveConversation(CommandSender sender) {
