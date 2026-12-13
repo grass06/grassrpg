@@ -34,8 +34,14 @@ import java.util.Map;
  */
 public final class ShopMenu implements RpgMenu {
 
-    private static final int[] GOOD_SLOTS = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
-    private static final int PURSE_SLOT = 31;
+    private static final int[] GOOD_SLOTS = {
+            10, 11, 12, 13, 14, 15, 16,
+            19, 20, 21, 22, 23, 24, 25,
+            28, 29, 30, 31, 32, 33, 34,
+            37, 38, 39, 40, 41, 42, 43};
+    private static final int PREV_SLOT = 45;
+    private static final int PURSE_SLOT = 49;
+    private static final int NEXT_SLOT = 53;
     private static final int BULK = 8;
 
     private final PlayerProfile profile;
@@ -45,6 +51,7 @@ public final class ShopMenu implements RpgMenu {
     private final List<Goods.Good> goods = Goods.all();
     private final Shops shops;
     private Player viewer;
+    private int page;
     /** The deal on offer, re-read from the player's standing on every refresh. */
     private TradeTerms terms = TradeTerms.STANDARD;
 
@@ -52,7 +59,7 @@ public final class ShopMenu implements RpgMenu {
         this.profile = profile;
         this.market = market;
         this.shops = shops;
-        this.inventory = Bukkit.createInventory(this, 36, GuiFont.shopTitle(shopName));
+        this.inventory = Bukkit.createInventory(this, 54, GuiFont.shopTitle(shopName));
     }
 
     public void open(Player player) {
@@ -71,8 +78,9 @@ public final class ShopMenu implements RpgMenu {
         for (int i = 0; i < inventory.getSize(); i++) {
             inventory.setItem(i, filler);
         }
-        for (int i = 0; i < goods.size() && i < GOOD_SLOTS.length; i++) {
-            Goods.Good good = goods.get(i);
+        int first = page * GOOD_SLOTS.length;
+        for (int i = 0; i < GOOD_SLOTS.length && first + i < goods.size(); i++) {
+            Goods.Good good = goods.get(first + i);
             Material mat = Material.matchMaterial(good.itemId());
             if (mat == null) {
                 continue;
@@ -81,6 +89,23 @@ public final class ShopMenu implements RpgMenu {
             slotToGood.put(GOOD_SLOTS[i], good);
         }
         inventory.setItem(PURSE_SLOT, purseIcon());
+        if (page > 0) {
+            inventory.setItem(PREV_SLOT, button(new ItemStack(Material.ARROW), "Previous page"));
+        }
+        if (page < pageCount() - 1) {
+            inventory.setItem(NEXT_SLOT, button(PackTextures.paper(PackTextures.ARROW_RIGHT), "Next page"));
+        }
+    }
+
+    private int pageCount() {
+        return Math.max(1, (goods.size() + GOOD_SLOTS.length - 1) / GOOD_SLOTS.length);
+    }
+
+    private static ItemStack button(ItemStack stack, String label) {
+        ItemMeta meta = stack.getItemMeta();
+        meta.displayName(line(label, NamedTextColor.YELLOW));
+        stack.setItemMeta(meta);
+        return stack;
     }
 
     private ItemStack icon(Goods.Good good, Material mat) {
@@ -129,6 +154,16 @@ public final class ShopMenu implements RpgMenu {
             return;
         }
         terms = shops.terms(player).get();
+        if (rawSlot == PREV_SLOT && page > 0) {
+            page--;
+            populate();
+            return;
+        }
+        if (rawSlot == NEXT_SLOT && page < pageCount() - 1) {
+            page++;
+            populate();
+            return;
+        }
         Goods.Good good = slotToGood.get(rawSlot);
         if (good == null) {
             return;

@@ -158,6 +158,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         marketTask = getServer().getScheduler()
                 .runTaskTimer(this, market::decayTick, 20L * 60L, 20L * 60L);
 
+        validateItemIds();
         getLogger().info("GrassRPG core enabled.");
     }
 
@@ -190,6 +191,20 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         if (worldStore != null) {
             worldStore.close();
+        }
+    }
+
+    /** Warns about any recipe/good item id this server version doesn't know (typo or renamed item). */
+    private void validateItemIds() {
+        int bad = 0;
+        for (var good : dev.minigame.rpg.economy.Goods.all()) {
+            if (org.bukkit.Material.matchMaterial(good.itemId()) == null) {
+                getLogger().warning("Unknown item id in the goods catalog: " + good.itemId());
+                bad++;
+            }
+        }
+        if (bad == 0) {
+            getLogger().info("Economy: " + dev.minigame.rpg.economy.Goods.all().size() + " goods, all item ids valid.");
         }
     }
 

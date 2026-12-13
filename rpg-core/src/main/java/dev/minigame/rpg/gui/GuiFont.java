@@ -31,6 +31,12 @@ public final class GuiFont {
         } else if (Jobs.BLACKSMITH.skillId().equals(skillId)) {
             glyph = '';
             label = "Forge";
+        } else if (Jobs.CARPENTER.skillId().equals(skillId)) {
+            glyph = '';
+            label = "Carpentry";
+        } else if (Jobs.TAILOR.skillId().equals(skillId)) {
+            glyph = '';
+            label = "Tailor's Bench";
         } else {
             glyph = '';
             label = "Workshop";
