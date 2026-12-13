@@ -6,3 +6,4 @@ target/
 # local test servers / runtime data live outside the repo
 run/
 server/
+dist/
