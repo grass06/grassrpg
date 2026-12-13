@@ -2,6 +2,7 @@ package dev.minigame.rpg.plugin;
 
 import dev.minigame.rpg.economy.InsufficientFundsException;
 import dev.minigame.rpg.economy.Money;
+import dev.minigame.rpg.combat.DummyManager;
 import dev.minigame.rpg.job.Baker;
 import dev.minigame.rpg.job.Job;
 import dev.minigame.rpg.job.Jobs;
@@ -41,12 +42,14 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     private final Plugin plugin;
     private final ProfileService profiles;
     private final NpcManager npcs;
+    private final DummyManager dummies;
     private final XpCurve curve;
 
-    public RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, XpCurve curve) {
+    public RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, DummyManager dummies, XpCurve curve) {
         this.plugin = plugin;
         this.profiles = profiles;
         this.npcs = npcs;
+        this.dummies = dummies;
         this.curve = curve;
     }
 
@@ -60,6 +63,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             case "job", "jobs" -> job(sender, args);
             case "bake" -> bake(sender);
             case "npc" -> npc(sender, args);
+            case "dummy" -> dummy(sender, args);
             case "give" -> give(sender, args);
             case "addxp" -> addXp(sender, args);
             default -> help(sender);
@@ -225,6 +229,23 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
         sender.sendRichMessage("<red>Usage: /rpg npc spawn");
     }
 
+    private void dummy(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("rpg.admin")) {
+            sender.sendRichMessage("<red>You don't have permission.");
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            sender.sendRichMessage("<red>Run this in-game where you want the dummy.");
+            return;
+        }
+        if (args.length >= 2 && args[1].equalsIgnoreCase("spawn")) {
+            dummies.spawnDummy(player.getLocation());
+            sender.sendRichMessage("<green>Spawned an adaptive combat dummy. Attack it — it learns.");
+            return;
+        }
+        sender.sendRichMessage("<red>Usage: /rpg dummy spawn");
+    }
+
     private void give(CommandSender sender, String[] args) {
         if (!sender.hasPermission("rpg.admin")) {
             sender.sendRichMessage("<red>You don't have permission.");
@@ -278,7 +299,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     private void help(CommandSender sender) {
         sender.sendRichMessage("<gold>GrassRPG <gray>— <white>/rpg balance<gray>, <white>pay <player> <amount><gray>, <white>skills<gray>, <white>job<gray>, <white>bake");
         if (sender.hasPermission("rpg.admin")) {
-            sender.sendRichMessage("<dark_gray>admin: /rpg give <amount>, /rpg addxp <skill> <amount>, /rpg npc spawn");
+            sender.sendRichMessage("<dark_gray>admin: /rpg give <amount>, /rpg addxp <skill> <amount>, /rpg npc spawn, /rpg dummy spawn");
         }
     }
 
@@ -316,6 +337,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
                 subs.add("give");
                 subs.add("addxp");
                 subs.add("npc");
+                subs.add("dummy");
             }
             return prefix(subs, args[0]);
         }
@@ -334,7 +356,8 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             Jobs.all().forEach(j -> ids.add(j.id()));
             return prefix(ids, args[2]);
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("npc") && sender.hasPermission("rpg.admin")) {
+        if (args.length == 2 && (args[0].equalsIgnoreCase("npc") || args[0].equalsIgnoreCase("dummy"))
+                && sender.hasPermission("rpg.admin")) {
             return prefix(new ArrayList<>(List.of("spawn")), args[1]);
         }
         return List.of();

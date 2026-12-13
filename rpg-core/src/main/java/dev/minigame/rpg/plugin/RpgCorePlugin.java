@@ -1,5 +1,6 @@
 package dev.minigame.rpg.plugin;
 
+import dev.minigame.rpg.combat.DummyManager;
 import dev.minigame.rpg.npc.NpcManager;
 import dev.minigame.rpg.profile.ProfileRepository;
 import dev.minigame.rpg.profile.ProfileService;
@@ -35,8 +36,10 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private ProfileRepository repository;
     private ProfileService profiles;
     private NpcManager npcs;
+    private DummyManager dummies;
     private BukkitTask autosaveTask;
     private BukkitTask animationTask;
+    private BukkitTask dummyTask;
 
     @Override
     public void onEnable() {
@@ -55,8 +58,10 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         profiles = new ProfileService(repository);
         npcs = new NpcManager(profiles, xpCurve);
-        // Remove any NPC entities left behind by a previous run.
+        dummies = new DummyManager(profiles, xpCurve);
+        // Remove any RPG entities left behind by a previous run.
         npcs.despawnAll(getServer().getWorlds());
+        dummies.despawnAll(getServer().getWorlds());
 
         getServer().getPluginManager().registerEvents(this, this);
         // In case of a /reload with players already online.
@@ -64,7 +69,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             profiles.load(p.getUniqueId(), p.getName());
         }
 
-        RpgCommand command = new RpgCommand(this, profiles, npcs, xpCurve);
+        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve);
         var rpg = getCommand("rpg");
         if (rpg != null) {
             rpg.setExecutor(command);
@@ -75,6 +80,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 .runTaskTimerAsynchronously(this, profiles::saveAll, AUTOSAVE_TICKS, AUTOSAVE_TICKS);
         animationTask = getServer().getScheduler()
                 .runTaskTimer(this, npcs::tickAnimations, ANIMATION_TICKS, ANIMATION_TICKS);
+        dummyTask = getServer().getScheduler()
+                .runTaskTimer(this, dummies::tick, dummies.tickPeriod(), dummies.tickPeriod());
 
         getLogger().info("GrassRPG core enabled.");
     }
@@ -87,8 +94,14 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         if (animationTask != null) {
             animationTask.cancel();
         }
+        if (dummyTask != null) {
+            dummyTask.cancel();
+        }
         if (npcs != null) {
             npcs.despawnAll(getServer().getWorlds());
+        }
+        if (dummies != null) {
+            dummies.despawnAll(getServer().getWorlds());
         }
         if (profiles != null) {
             profiles.saveAll();
