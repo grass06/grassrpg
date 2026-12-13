@@ -6,11 +6,10 @@ import dev.minigame.rpg.anim.Keyframe;
 import dev.minigame.rpg.profile.ProfileService;
 import dev.minigame.rpg.skill.XpCurve;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
+import org.bukkit.entity.ItemDisplay;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -51,8 +50,10 @@ public final class DummyManager {
         if (world == null) {
             return;
         }
-        BlockDisplay display = world.spawn(location, BlockDisplay.class, d -> {
-            d.setBlock(Material.TARGET.createBlockData());
+        ItemDisplay display = world.spawn(location, ItemDisplay.class, d -> {
+            d.setItemStack(dev.minigame.rpg.visual.PackTextures.paper(
+                    dev.minigame.rpg.visual.PackTextures.COMBAT_DUMMY));
+            d.setBillboard(org.bukkit.entity.Display.Billboard.FIXED);
             d.setInterpolationDelay(0);
             d.addScoreboardTag(ENTITY_TAG);
             d.addScoreboardTag(DUMMY_TAG);
@@ -98,8 +99,8 @@ public final class DummyManager {
     /** A subtle left/right sway so the dummy reads as "alive" without spinning like a drop. */
     private static AnimationClip idleSway() {
         float lean = (float) Math.toRadians(8.0);
-        Vector3f center = new Vector3f(-0.5f, 0.0f, -0.5f); // center the 1m block on the spawn point
-        Vector3f scale = new Vector3f(1.0f, 1.0f, 1.0f);
+        Vector3f center = new Vector3f(0.0f, 1.0f, 0.0f); // raise the sprite to body height (ItemDisplay is centered)
+        Vector3f scale = new Vector3f(1.6f, 1.6f, 1.6f);
         return new AnimationClip("dummy_idle", List.of(
                 new Keyframe(0.0, new Vector3f(center), new Quaternionf().rotateY(-lean), new Vector3f(scale)),
                 new Keyframe(1.5, new Vector3f(center), new Quaternionf().rotateY(lean), new Vector3f(scale)),

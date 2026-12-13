@@ -109,6 +109,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         int historyTurns = getConfig().getInt("dialogue.history-turns", 8);
         conversations = new ConversationManager(this, dialogueService, historyTurns);
         getServer().getPluginManager().registerEvents(conversations, this);
+        getServer().getPluginManager().registerEvents(
+                new dev.minigame.rpg.gui.GuiListener(profiles, xpCurve), this);
         getLogger().info(chatClient != null
                 ? "NPC dialogue: LLM enabled (" + dialogueConfig.model() + ")."
                 : "NPC dialogue: local only (no LLM key set).");

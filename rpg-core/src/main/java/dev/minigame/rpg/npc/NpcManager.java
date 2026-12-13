@@ -18,7 +18,6 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
-import org.bukkit.entity.Villager;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Transformation;
 import org.joml.AxisAngle4f;
@@ -113,7 +112,7 @@ public final class NpcManager {
      * family, all recorded in the {@link #village}. Right-clicking it starts a typed conversation; the
      * conversation layer builds the persona fresh from the village via {@link #identityIdFor}.
      */
-    public Villager spawnTalker(Location location, String name, String role) {
+    public Interaction spawnTalker(Location location, String name, String role) {
         World world = location.getWorld();
         if (world == null) {
             return null;
@@ -123,20 +122,59 @@ public final class NpcManager {
                 Routines.villager("home", "the " + role + "'s workplace"));
         village.generateFamily(identity, name + "'s spouse", name + "'s child", "home");
 
-        Villager npc = world.spawn(location, Villager.class, v -> {
-            v.setAI(false);
-            v.setInvulnerable(true);
-            v.setSilent(true);
-            v.setPersistent(true);
-            v.setCollidable(false);
-            v.setRemoveWhenFarAway(false);
-            v.customName(net.kyori.adventure.text.Component.text(name));
-            v.setCustomNameVisible(true);
-            v.addScoreboardTag(NPC_TAG);
-            v.addScoreboardTag(TALKER_TAG);
+        // The visible sprite: a paper-carried custom model chosen by role, standing still and always
+        // facing the player (VERTICAL billboard) so the flat art never shows its edge.
+        final int cmd = cmdForRole(role);
+        world.spawn(location, ItemDisplay.class, display -> {
+            display.setItemStack(dev.minigame.rpg.visual.PackTextures.paper(cmd));
+            display.setBillboard(Display.Billboard.VERTICAL);
+            display.setTransformation(new Transformation(
+                    new Vector3f(0f, 1.0f, 0f),
+                    new AxisAngle4f(0f, 0f, 1f, 0f),
+                    new Vector3f(1.6f, 1.6f, 1.6f),
+                    new AxisAngle4f(0f, 0f, 1f, 0f)));
+            display.addScoreboardTag(NPC_TAG);
+            display.addScoreboardTag(TALKER_TAG);
         });
-        talkerIdentity.put(npc.getUniqueId(), identity.id());
-        return npc;
+
+        // The floating nameplate.
+        world.spawn(location, org.bukkit.entity.TextDisplay.class, plate -> {
+            plate.text(net.kyori.adventure.text.Component.text(name));
+            plate.setBillboard(Display.Billboard.CENTER);
+            plate.setSeeThrough(false);
+            plate.setDefaultBackground(false);
+            plate.setTransformation(new Transformation(
+                    new Vector3f(0f, 2.2f, 0f),
+                    new AxisAngle4f(0f, 0f, 1f, 0f),
+                    new Vector3f(1f, 1f, 1f),
+                    new AxisAngle4f(0f, 0f, 1f, 0f)));
+            plate.addScoreboardTag(NPC_TAG);
+        });
+
+        // The invisible clickable hitbox that carries the conversation identity.
+        Interaction hitbox = world.spawn(location, Interaction.class, h -> {
+            h.setInteractionWidth(1.0f);
+            h.setInteractionHeight(2.0f);
+            h.setResponsive(true);
+            h.addScoreboardTag(NPC_TAG);
+            h.addScoreboardTag(TALKER_TAG);
+        });
+        talkerIdentity.put(hitbox.getUniqueId(), identity.id());
+        return hitbox;
+    }
+
+    /** Maps an NPC role string to its resource-pack custom_model_data, defaulting to a villager. */
+    private static int cmdForRole(String role) {
+        String r = role == null ? "" : role.toLowerCase(java.util.Locale.ROOT);
+        return switch (r) {
+            case "baker" -> dev.minigame.rpg.visual.PackTextures.NPC_BAKER;
+            case "cook", "chef" -> dev.minigame.rpg.visual.PackTextures.NPC_COOK;
+            case "blacksmith", "smith" -> dev.minigame.rpg.visual.PackTextures.NPC_BLACKSMITH;
+            case "merchant", "trader", "shopkeeper" -> dev.minigame.rpg.visual.PackTextures.NPC_MERCHANT;
+            case "guard", "soldier" -> dev.minigame.rpg.visual.PackTextures.NPC_GUARD;
+            case "king" -> dev.minigame.rpg.visual.PackTextures.NPC_KING;
+            default -> dev.minigame.rpg.visual.PackTextures.NPC_VILLAGER_MAN;
+        };
     }
 
     /** The village the NPCs live in (identities, relationships, routines). */

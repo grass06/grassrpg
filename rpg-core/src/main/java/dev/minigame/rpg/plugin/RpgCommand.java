@@ -8,6 +8,8 @@ import dev.minigame.rpg.craft.CraftingResolver;
 import dev.minigame.rpg.craft.Ingredient;
 import dev.minigame.rpg.craft.Recipe;
 import dev.minigame.rpg.craft.Recipes;
+import dev.minigame.rpg.gui.CraftExecutor;
+import dev.minigame.rpg.gui.CraftingMenu;
 import dev.minigame.rpg.reputation.ReputationService;
 import dev.minigame.rpg.reputation.ReputationTier;
 import dev.minigame.rpg.job.Baker;
@@ -282,8 +284,14 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             return;
         }
         PlayerProfile profile = profileOf(player);
+        Job job = Jobs.byId(profile.jobId()).orElse(null);
         if (args.length < 2) {
-            recipes(sender);
+            // No recipe id: open the job's crafting GUI if they have a production job, else list in chat.
+            if (job != null && job.production()) {
+                new CraftingMenu(profile, curve, job.skillId()).open(player);
+            } else {
+                recipes(sender);
+            }
             return;
         }
         Recipe recipe = Recipes.byId(args[1]).orElse(null);
@@ -291,44 +299,12 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             sender.sendRichMessage("<red>No recipe called <white>" + args[1] + "<red>. Try /rpg recipes.");
             return;
         }
-        Job job = Jobs.byId(profile.jobId()).orElse(null);
         if (job == null || !job.skillId().equals(recipe.skillId())) {
             sender.sendRichMessage("<red>Wrong job — this recipe trains <white>" + recipe.skillId()
                     + "<red>. Join the matching job with <white>/rpg job join</white>.");
             return;
         }
-        int level = profile.skills().get(recipe.skillId()).level(curve);
-        if (!CraftingResolver.canCraft(recipe, level)) {
-            sender.sendRichMessage("<red>Requires <white>" + recipe.skillId() + " level " + recipe.requiredLevel()
-                    + "<red> — you're " + level + ".");
-            return;
-        }
-        PlayerInventory inv = player.getInventory();
-        for (Ingredient ing : recipe.inputs()) {
-            Material m = Material.matchMaterial(ing.itemId());
-            if (m == null) {
-                sender.sendRichMessage("<red>Recipe is misconfigured (unknown item " + ing.itemId() + ").");
-                return;
-            }
-            if (!inv.containsAtLeast(new ItemStack(m), ing.amount())) {
-                sender.sendRichMessage("<red>You need <white>" + ing.amount() + "x " + shortItem(ing.itemId()) + "<red>.");
-                return;
-            }
-        }
-        for (Ingredient ing : recipe.inputs()) {
-            inv.removeItem(new ItemStack(Material.matchMaterial(ing.itemId()), ing.amount()));
-        }
-        CraftResult result = CraftingResolver.resolve(recipe, level, rng);
-        Material out = Material.matchMaterial(result.outputItemId());
-        if (out != null) {
-            inv.addItem(new ItemStack(out, result.amount()));
-        }
-        LevelUp up = profile.skills().addXp(recipe.skillId(), result.xp(), curve);
-        sender.sendRichMessage("<green>Crafted <white>" + result.amount() + "x " + shortItem(result.outputItemId())
-                + "<green> (quality " + result.quality() + "/5, +" + result.xp() + " xp).");
-        if (up.leveledUp()) {
-            sender.sendRichMessage("<gold>" + recipe.skillId() + " leveled up to <yellow>" + up.toLevel() + "<gold>!");
-        }
+        CraftExecutor.craft(player, profile, recipe, curve, rng);
     }
 
     private static String shortItem(String itemId) {
