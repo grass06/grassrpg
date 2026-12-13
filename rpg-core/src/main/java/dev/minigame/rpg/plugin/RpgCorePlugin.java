@@ -1,6 +1,12 @@
 package dev.minigame.rpg.plugin;
 
 import dev.minigame.rpg.combat.DummyManager;
+import dev.minigame.rpg.dialogue.ChatClient;
+import dev.minigame.rpg.dialogue.DialogueConfig;
+import dev.minigame.rpg.dialogue.DialogueService;
+import dev.minigame.rpg.dialogue.GroqChatClient;
+import dev.minigame.rpg.dialogue.LocalDialogueParser;
+import dev.minigame.rpg.dialogue.NpcPersona;
 import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.KingdomService;
 import dev.minigame.rpg.kingdom.WarService;
@@ -45,6 +51,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private ClaimMap claims;
     private KingdomService kingdoms;
     private WarService wars;
+    private ConversationManager conversations;
+    private BukkitTask conversationTimeoutTask;
     private BukkitTask autosaveTask;
     private BukkitTask animationTask;
     private BukkitTask dummyTask;
@@ -72,6 +80,18 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         claims = new ClaimMap();
         kingdoms = new KingdomService(titles, claims);
         wars = new WarService();
+
+        // NPC dialogue: Groq (or any OpenAI-compatible endpoint) when configured, local fallback otherwise.
+        saveDefaultConfig();
+        DialogueConfig dialogueConfig = loadDialogueConfig();
+        ChatClient chatClient = dialogueConfig.usable() ? new GroqChatClient(dialogueConfig) : null;
+        DialogueService dialogueService = new DialogueService(new LocalDialogueParser(), chatClient, getLogger());
+        int historyTurns = getConfig().getInt("dialogue.history-turns", 8);
+        conversations = new ConversationManager(this, dialogueService, historyTurns);
+        getServer().getPluginManager().registerEvents(conversations, this);
+        getLogger().info(chatClient != null
+                ? "NPC dialogue: LLM enabled (" + dialogueConfig.model() + ")."
+                : "NPC dialogue: local only (no LLM key set).");
         // Remove any RPG entities left behind by a previous run.
         npcs.despawnAll(getServer().getWorlds());
         dummies.despawnAll(getServer().getWorlds());
@@ -82,7 +102,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             profiles.load(p.getUniqueId(), p.getName());
         }
 
-        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve);
+        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve, conversations);
         var rpg = getCommand("rpg");
         if (rpg != null) {
             rpg.setExecutor(command);
@@ -104,6 +124,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 .runTaskTimer(this, npcs::tickAnimations, ANIMATION_TICKS, ANIMATION_TICKS);
         dummyTask = getServer().getScheduler()
                 .runTaskTimer(this, dummies::tick, dummies.tickPeriod(), dummies.tickPeriod());
+        conversationTimeoutTask = getServer().getScheduler()
+                .runTaskTimer(this, conversations::tickTimeouts, 20L * 10L, 20L * 10L);
 
         getLogger().info("GrassRPG core enabled.");
     }
@@ -118,6 +140,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         if (dummyTask != null) {
             dummyTask.cancel();
+        }
+        if (conversationTimeoutTask != null) {
+            conversationTimeoutTask.cancel();
         }
         if (npcs != null) {
             npcs.despawnAll(getServer().getWorlds());
@@ -138,9 +163,32 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         if (event.getHand() != EquipmentSlot.HAND) {
             return; // ignore the off-hand half of the interaction
         }
+        // A talking NPC starts a conversation; otherwise fall through to job NPCs (e.g. the baker).
+        NpcPersona persona = npcs.personaFor(event.getRightClicked()).orElse(null);
+        if (persona != null) {
+            event.setCancelled(true);
+            if (!conversations.isTalking(event.getPlayer().getUniqueId())) {
+                conversations.start(event.getPlayer(), persona);
+            }
+            return;
+        }
         if (npcs.handleRightClick(event.getPlayer(), event.getRightClicked())) {
             event.setCancelled(true);
         }
+    }
+
+    private DialogueConfig loadDialogueConfig() {
+        var c = getConfig();
+        String envKey = System.getenv("GRASSRPG_LLM_KEY");
+        String key = (envKey != null && !envKey.isBlank()) ? envKey : c.getString("dialogue.api-key", "");
+        return new DialogueConfig(
+                c.getBoolean("dialogue.enabled", true),
+                c.getString("dialogue.provider-base-url", "https://api.groq.com/openai/v1"),
+                c.getString("dialogue.model", "qwen/qwen3.8-27b"),
+                key,
+                c.getInt("dialogue.max-tokens", 160),
+                c.getDouble("dialogue.temperature", 0.8),
+                c.getInt("dialogue.timeout-seconds", 15));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

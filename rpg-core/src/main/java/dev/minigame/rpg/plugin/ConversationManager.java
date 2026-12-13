@@ -1,0 +1,138 @@
+package dev.minigame.rpg.plugin;
+
+import dev.minigame.rpg.dialogue.ChatMessage;
+import dev.minigame.rpg.dialogue.ConversationHistory;
+import dev.minigame.rpg.dialogue.DialogueService;
+import dev.minigame.rpg.dialogue.NpcPersona;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.Plugin;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Runs typed player-NPC conversations. When a player is talking to an NPC, their chat is captured
+ * (not broadcast), sent to the {@link DialogueService} off the main thread, and the NPC's reply is
+ * delivered back on the main thread. Players leave by saying a farewell, walking away, or quitting;
+ * idle conversations time out on their own.
+ */
+public final class ConversationManager implements Listener {
+
+    private static final long IDLE_TIMEOUT_MS = 90_000L;
+
+    private final Plugin plugin;
+    private final DialogueService dialogue;
+    private final int historyTurns;
+    private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
+
+    public ConversationManager(Plugin plugin, DialogueService dialogue, int historyTurns) {
+        this.plugin = plugin;
+        this.dialogue = dialogue;
+        this.historyTurns = Math.max(2, historyTurns);
+    }
+
+    private static final class Session {
+        final NpcPersona persona;
+        final ConversationHistory history;
+        volatile long lastActivity;
+
+        Session(NpcPersona persona, int historyTurns) {
+            this.persona = persona;
+            this.history = new ConversationHistory(historyTurns);
+            this.lastActivity = System.currentTimeMillis();
+        }
+    }
+
+    public boolean isTalking(UUID playerId) {
+        return sessions.containsKey(playerId);
+    }
+
+    /** Begin a conversation between the player and the given NPC persona. */
+    public void start(Player player, NpcPersona persona) {
+        sessions.put(player.getUniqueId(), new Session(persona, historyTurns));
+        player.sendRichMessage("<gray><i>You strike up a conversation with <white>" + persona.name()
+                + "<gray>, the " + persona.role() + ". Just type to talk — say <white>bye<gray> to leave.");
+    }
+
+    public void end(Player player) {
+        if (sessions.remove(player.getUniqueId()) != null) {
+            player.sendRichMessage("<gray><i>You step away from the conversation.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onChat(AsyncChatEvent event) {
+        Player player = event.getPlayer();
+        Session session = sessions.get(player.getUniqueId());
+        if (session == null) {
+            return; // not in a conversation — leave the message as normal chat
+        }
+        event.setCancelled(true); // the message is for the NPC, not global chat
+        String message = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
+        if (message.isEmpty()) {
+            return;
+        }
+        if (isFarewell(message)) {
+            // deliver a parting line, then close
+            dispatch(player, session, message, true);
+            return;
+        }
+        session.lastActivity = System.currentTimeMillis();
+        dispatch(player, session, message, false);
+    }
+
+    private void dispatch(Player player, Session session, String message, boolean closeAfter) {
+        // network off the main thread; reply + state updates back on it
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            String reply = dialogue.respond(session.persona, session.history.messages(), message);
+            plugin.getServer().getScheduler().runTask(plugin, () -> {
+                session.history.add(ChatMessage.user(message));
+                session.history.add(ChatMessage.assistant(reply));
+                player.sendRichMessage("<yellow>" + session.persona.name() + ": <white>" + sanitize(reply));
+                if (closeAfter) {
+                    end(player);
+                }
+            });
+        });
+    }
+
+    public void tickTimeouts() {
+        long now = System.currentTimeMillis();
+        sessions.forEach((id, session) -> {
+            if (now - session.lastActivity > IDLE_TIMEOUT_MS) {
+                sessions.remove(id);
+                Player p = plugin.getServer().getPlayer(id);
+                if (p != null) {
+                    p.sendRichMessage("<gray><i>The conversation fades.");
+                }
+            }
+        });
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        sessions.remove(event.getPlayer().getUniqueId());
+    }
+
+    private static boolean isFarewell(String message) {
+        String m = message.toLowerCase(java.util.Locale.ROOT).replaceAll("[\\p{Punct}]+$", "").trim();
+        return m.equals("bye") || m.equals("goodbye") || m.equals("farewell") || m.equals("cya")
+                || m.equals("see you") || m.equals("see ya") || m.equals("later") || m.equals("leave");
+    }
+
+    /**
+     * {@code sendRichMessage} parses MiniMessage, where {@code <...>} is a tag. NPC text is untrusted
+     * (it comes from a model), so replace the angle brackets with look-alike full-width characters —
+     * the reply reads the same but can't inject colors or formatting.
+     */
+    private static String sanitize(String text) {
+        return text.replace('<', '＜').replace('>', '＞');
+    }
+}

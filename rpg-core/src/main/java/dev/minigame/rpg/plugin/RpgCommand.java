@@ -8,6 +8,7 @@ import dev.minigame.rpg.craft.CraftingResolver;
 import dev.minigame.rpg.craft.Ingredient;
 import dev.minigame.rpg.craft.Recipe;
 import dev.minigame.rpg.craft.Recipes;
+import dev.minigame.rpg.dialogue.NpcPersona;
 import dev.minigame.rpg.job.Baker;
 import dev.minigame.rpg.job.Job;
 import dev.minigame.rpg.job.Jobs;
@@ -51,14 +52,17 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     private final NpcManager npcs;
     private final DummyManager dummies;
     private final XpCurve curve;
+    private final ConversationManager conversations;
     private final Random rng = new Random();
 
-    public RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, DummyManager dummies, XpCurve curve) {
+    public RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, DummyManager dummies,
+                      XpCurve curve, ConversationManager conversations) {
         this.plugin = plugin;
         this.profiles = profiles;
         this.npcs = npcs;
         this.dummies = dummies;
         this.curve = curve;
+        this.conversations = conversations;
     }
 
     @Override
@@ -73,6 +77,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             case "craft" -> craft(sender, args);
             case "recipes" -> recipes(sender);
             case "npc" -> npc(sender, args);
+            case "leave" -> leaveConversation(sender);
             case "dummy" -> dummy(sender, args);
             case "give" -> give(sender, args);
             case "addxp" -> addXp(sender, args);
@@ -316,7 +321,23 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             sender.sendRichMessage("<green>Spawned a baker NPC here. Right-click it to bake.");
             return;
         }
-        sender.sendRichMessage("<red>Usage: /rpg npc spawn");
+        if (args.length >= 2 && args[1].equalsIgnoreCase("talker")) {
+            String name = args.length >= 3 ? args[2] : "Villager";
+            String role = args.length >= 4 ? joinFrom(args, 3) : "villager";
+            NpcPersona persona = new NpcPersona(name, role,
+                    "friendly and talkative", "A quiet medieval village on the edge of the kingdom.");
+            npcs.spawnTalker(player.getLocation(), persona);
+            sender.sendRichMessage("<green>Spawned <white>" + name + "<green> (" + role
+                    + "). Right-click to talk; say <white>bye<green> to leave.");
+            return;
+        }
+        sender.sendRichMessage("<red>Usage: /rpg npc spawn  |  /rpg npc talker [name] [role...]");
+    }
+
+    private void leaveConversation(CommandSender sender) {
+        if (sender instanceof Player player) {
+            conversations.end(player);
+        }
     }
 
     private void dummy(CommandSender sender, String[] args) {
@@ -446,8 +467,10 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             Jobs.all().forEach(j -> ids.add(j.id()));
             return prefix(ids, args[2]);
         }
-        if (args.length == 2 && (args[0].equalsIgnoreCase("npc") || args[0].equalsIgnoreCase("dummy"))
-                && sender.hasPermission("rpg.admin")) {
+        if (args.length == 2 && args[0].equalsIgnoreCase("npc") && sender.hasPermission("rpg.admin")) {
+            return prefix(new ArrayList<>(List.of("spawn", "talker")), args[1]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("dummy") && sender.hasPermission("rpg.admin")) {
             return prefix(new ArrayList<>(List.of("spawn")), args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("craft")) {

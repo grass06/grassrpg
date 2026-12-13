@@ -1,5 +1,6 @@
 package dev.minigame.rpg.npc;
 
+import dev.minigame.rpg.dialogue.NpcPersona;
 import dev.minigame.rpg.job.Baker;
 import dev.minigame.rpg.job.Job;
 import dev.minigame.rpg.job.Jobs;
@@ -15,6 +16,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Villager;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Transformation;
 import org.joml.AxisAngle4f;
@@ -22,6 +24,10 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Spawns and drives the RPG's display-entity NPCs. This is a slice of the full animation engine
@@ -36,6 +42,10 @@ public final class NpcManager {
 
     public static final String NPC_TAG = "grassrpg_npc";
     public static final String BAKER_TAG = "grassrpg_baker";
+    public static final String TALKER_TAG = "grassrpg_talker";
+
+    /** Personas for talking NPCs, keyed by the NPC entity's UUID. */
+    private final Map<UUID, NpcPersona> personas = new ConcurrentHashMap<>();
 
     private final ProfileService profiles;
     private final XpCurve curve;
@@ -62,6 +72,7 @@ public final class NpcManager {
             }
         }
         rigs.clear();
+        personas.clear();
     }
 
     /** Spawns a baker NPC at the given location (facing the location's yaw). */
@@ -88,6 +99,40 @@ public final class NpcManager {
         });
 
         rigs.add(rig);
+    }
+
+    /**
+     * Spawns a talking NPC — a configured {@link Villager} (no AI, invulnerable, silent, persistent)
+     * carrying a {@link NpcPersona}. Right-clicking it starts a typed conversation (handled by the
+     * conversation layer, which looks the persona up via {@link #personaFor}).
+     */
+    public Villager spawnTalker(Location location, NpcPersona persona) {
+        World world = location.getWorld();
+        if (world == null) {
+            return null;
+        }
+        Villager npc = world.spawn(location, Villager.class, v -> {
+            v.setAI(false);
+            v.setInvulnerable(true);
+            v.setSilent(true);
+            v.setPersistent(true);
+            v.setCollidable(false);
+            v.setRemoveWhenFarAway(false);
+            v.customName(net.kyori.adventure.text.Component.text(persona.name()));
+            v.setCustomNameVisible(true);
+            v.addScoreboardTag(NPC_TAG);
+            v.addScoreboardTag(TALKER_TAG);
+        });
+        personas.put(npc.getUniqueId(), persona);
+        return npc;
+    }
+
+    /** The persona of a talking NPC, if {@code clicked} is one. */
+    public Optional<NpcPersona> personaFor(Entity clicked) {
+        if (!clicked.getScoreboardTags().contains(TALKER_TAG)) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(personas.get(clicked.getUniqueId()));
     }
 
     private static final int ANIMATION_PERIOD = 10; // ticks between keyframes

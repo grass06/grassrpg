@@ -33,6 +33,13 @@
       <scope>provided</scope>
     </dependency>
     <dependency>
+      <!-- JSON for the LLM dialogue client; Paper bundles Gson at runtime. -->
+      <groupId>com.google.code.gson</groupId>
+      <artifactId>gson</artifactId>
+      <version>2.11.0</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>

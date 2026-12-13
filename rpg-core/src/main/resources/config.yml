@@ -1,0 +1,18 @@
+# GrassRPG configuration.
+
+# NPC dialogue via an LLM (optional). When disabled or no key is set, NPCs still talk using the
+# built-in local responder — they just won't be as freeform.
+dialogue:
+  enabled: true
+  # Any OpenAI-compatible chat endpoint. Default: Groq.
+  provider-base-url: "https://api.groq.com/openai/v1"
+  # A chat model offered by the provider. Groq examples: qwen/qwen3.8-27b, allam-2-7b.
+  model: "qwen/qwen3.8-27b"
+  # Your API key. Leave blank and set the GRASSRPG_LLM_KEY environment variable instead
+  # (recommended so the key never lives in a file). The env var wins if both are set.
+  api-key: ""
+  max-tokens: 160
+  temperature: 0.8
+  timeout-seconds: 15
+  # How many recent messages an NPC remembers within a single conversation.
+  history-turns: 8
