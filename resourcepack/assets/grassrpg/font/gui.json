@@ -1,0 +1,49 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/gui_bakery.png",
+      "ascent": 13,
+      "height": 444,
+      "chars": [
+        "\ue000"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/gui_kitchen.png",
+      "ascent": 13,
+      "height": 444,
+      "chars": [
+        "\ue001"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/gui_forge.png",
+      "ascent": 13,
+      "height": 444,
+      "chars": [
+        "\ue002"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/gui_shop.png",
+      "ascent": 13,
+      "height": 444,
+      "chars": [
+        "\ue003"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/gui_generic.png",
+      "ascent": 13,
+      "height": 444,
+      "chars": [
+        "\ue004"
+      ]
+    }
+  ]
+}

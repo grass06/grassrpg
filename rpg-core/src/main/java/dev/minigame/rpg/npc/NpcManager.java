@@ -86,7 +86,9 @@ public final class NpcManager {
             return;
         }
         ItemDisplay rig = world.spawn(location, ItemDisplay.class, display -> {
-            display.setItemStack(new ItemStack(Material.BREAD));
+            // Custom look from the resource pack (falls back to a plain paper item until the pack loads).
+            display.setItemStack(dev.minigame.rpg.visual.PackTextures.paper(
+                    dev.minigame.rpg.visual.PackTextures.NPC_BAKER));
             display.setBillboard(Display.Billboard.FIXED);
             display.setInterpolationDelay(0);
             display.setInterpolationDuration(ANIMATION_PERIOD);

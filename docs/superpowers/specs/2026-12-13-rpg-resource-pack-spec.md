@@ -194,3 +194,30 @@ When the art lands, the plugin side still needs:
   serve a static file, or use a URL).
 
 This section is the TODO that converts "art exists" into "art shows up in game."
+
+### 7a. Status (updated 2026-12-13)
+
+**Done:**
+- ✅ `assets/grassrpg/models/item/<name>.json` generated for all 38 CMD textures, and
+  `assets/minecraft/items/paper.json` dispatches on `custom_model_data` (1.21.4 `range_dispatch`).
+- ✅ `assets/grassrpg/font/gui.json` bitmap provider maps the 5 GUI backgrounds to `U+E000..U+E004`
+  (ascent/height are a starting guess — **tune in-game**, these cannot be eyeballed from code).
+- ✅ `dev.minigame.rpg.visual.PackTextures` holds the whole CMD registry as constants + a
+  `paper(cmd)` factory. The **baker NPC** now renders via `PackTextures.paper(NPC_BAKER)` as the
+  reference wiring (plugin builds + enables clean).
+- ✅ `resourcepack/build.py` (+ `build.sh`) zips a ready pack (pack.mcmeta at root, READMEs excluded).
+
+**Still to do (needs an in-game client to validate — recommend testing the pack first):**
+- Convert the **talking villagers** (`Villager` mob) and **combat dummy** (`BlockDisplay`) to
+  `ItemDisplay` + `paper` + their CMD (`npc_*`, 2110). Talkers will also need a `TextDisplay` for the
+  floating name the mob gave for free.
+- Crafting/shop **GUIs**: open a real inventory whose title is the GUI glyph (`U+E000..`), with
+  slots holding widget-CMD `paper` items; tune the font ascent/height so the panel lines up.
+- Tint `banner_kingdom_generic` per kingdom; show coin/job/title icons where useful.
+- **Serve the pack**: host `GrassRPG-resourcepack.zip` and set the server `resource-pack` URL (or a
+  `/rpg pack` command). On SwiftServers, host the file and point `server.properties` at its URL.
+
+**Version caveat:** `pack.mcmeta` and the model format target **Paper 1.21.4** (the pom's target,
+`pack_format` 46). The local smoke server was a newer "26.3" build; if you deploy there, bump
+`pack_format` to that version (and re-check the item-model format) or the pack loads with a
+"different version" warning.

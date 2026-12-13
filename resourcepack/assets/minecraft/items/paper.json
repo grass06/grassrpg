@@ -1,0 +1,278 @@
+{
+  "model": {
+    "type": "range_dispatch",
+    "property": "custom_model_data",
+    "fallback": {
+      "type": "model",
+      "model": "minecraft:item/paper"
+    },
+    "entries": [
+      {
+        "threshold": 1000,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/coin_copper"
+        }
+      },
+      {
+        "threshold": 1001,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/coin_silver"
+        }
+      },
+      {
+        "threshold": 1002,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/coin_gold"
+        }
+      },
+      {
+        "threshold": 1003,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/coin_platinum"
+        }
+      },
+      {
+        "threshold": 1004,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/purse"
+        }
+      },
+      {
+        "threshold": 1100,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/job_baker"
+        }
+      },
+      {
+        "threshold": 1101,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/job_cook"
+        }
+      },
+      {
+        "threshold": 1102,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/job_blacksmith"
+        }
+      },
+      {
+        "threshold": 1103,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/job_adventurer"
+        }
+      },
+      {
+        "threshold": 1200,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/btn_craft"
+        }
+      },
+      {
+        "threshold": 1201,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/btn_confirm"
+        }
+      },
+      {
+        "threshold": 1202,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/btn_cancel"
+        }
+      },
+      {
+        "threshold": 1203,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/btn_buy"
+        }
+      },
+      {
+        "threshold": 1204,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/btn_sell"
+        }
+      },
+      {
+        "threshold": 1205,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/arrow_right"
+        }
+      },
+      {
+        "threshold": 1206,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/slot_locked"
+        }
+      },
+      {
+        "threshold": 1207,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/quality_star_on"
+        }
+      },
+      {
+        "threshold": 1208,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/quality_star_off"
+        }
+      },
+      {
+        "threshold": 1209,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/meter_fill"
+        }
+      },
+      {
+        "threshold": 1210,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/meter_empty"
+        }
+      },
+      {
+        "threshold": 2000,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/npc_villager_man"
+        }
+      },
+      {
+        "threshold": 2001,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/npc_villager_woman"
+        }
+      },
+      {
+        "threshold": 2002,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/npc_child"
+        }
+      },
+      {
+        "threshold": 2003,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/npc_baker"
+        }
+      },
+      {
+        "threshold": 2004,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/npc_cook"
+        }
+      },
+      {
+        "threshold": 2005,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/npc_blacksmith"
+        }
+      },
+      {
+        "threshold": 2006,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/npc_merchant"
+        }
+      },
+      {
+        "threshold": 2007,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/npc_guard"
+        }
+      },
+      {
+        "threshold": 2008,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/npc_king"
+        }
+      },
+      {
+        "threshold": 2100,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/enemy_bandit"
+        }
+      },
+      {
+        "threshold": 2101,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/enemy_brute"
+        }
+      },
+      {
+        "threshold": 2102,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/enemy_wolf"
+        }
+      },
+      {
+        "threshold": 2103,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/ally_soldier"
+        }
+      },
+      {
+        "threshold": 2110,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/combat_dummy"
+        }
+      },
+      {
+        "threshold": 3000,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/banner_kingdom_generic"
+        }
+      },
+      {
+        "threshold": 3001,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/title_first_king"
+        }
+      },
+      {
+        "threshold": 3002,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/crest_war"
+        }
+      },
+      {
+        "threshold": 3003,
+        "model": {
+          "type": "model",
+          "model": "grassrpg:item/crest_peace"
+        }
+      }
+    ]
+  }
+}
