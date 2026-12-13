@@ -17,7 +17,47 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class WarService {
 
+    /** Points needed to win a war outright. */
+    public static final int SCORE_TO_WIN = 10;
+    /** Points for an ordinary kill of an enemy member. */
+    public static final int KILL_POINTS = 1;
+    /** Points for slaying the enemy kingdom's founder. */
+    public static final int FOUNDER_KILL_POINTS = 3;
+
     private final Map<UUID, War> byId = new ConcurrentHashMap<>();
+
+    /** A scored kill: the war, the points it earned, and whether it decided the war. */
+    public record KillResult(War war, UUID scorer, int points, boolean decided) {
+    }
+
+    /**
+     * Scores a kill of a {@code victimKingdom} member by a {@code killerKingdom} member. Only counts in
+     * an ACTIVE war between the two. The first side to reach {@link #SCORE_TO_WIN} wins, ending the war.
+     */
+    public synchronized Optional<KillResult> recordKill(UUID killerKingdom, UUID victimKingdom, boolean founderKilled) {
+        Optional<War> war = ongoingWarBetween(killerKingdom, victimKingdom)
+                .filter(w -> w.state() == WarState.ACTIVE);
+        if (war.isEmpty()) {
+            return Optional.empty();
+        }
+        War w = war.get();
+        int points = founderKilled ? FOUNDER_KILL_POINTS : KILL_POINTS;
+        w.addScore(killerKingdom, points);
+        boolean decided = w.scoreOf(killerKingdom) >= SCORE_TO_WIN;
+        if (decided) {
+            w.end(w.attacker().equals(killerKingdom) ? WarOutcome.ATTACKER_VICTORY : WarOutcome.DEFENDER_VICTORY);
+        }
+        return Optional.of(new KillResult(w, killerKingdom, points, decided));
+    }
+
+    /** {@code loser} yields: the war ends as a victory for the other side. */
+    public synchronized void surrender(UUID warId, UUID loser) {
+        War w = require(warId);
+        if (!w.involves(loser)) {
+            throw new IllegalArgumentException("that kingdom is not part of this war");
+        }
+        w.end(w.attacker().equals(loser) ? WarOutcome.DEFENDER_VICTORY : WarOutcome.ATTACKER_VICTORY);
+    }
 
     /**
      * Declare war from {@code attacker} on {@code defender}. Fails if the two are the same kingdom,
@@ -48,7 +88,14 @@ public final class WarService {
 
     /** Reinstate a war from storage in whatever state it was last saved. */
     public synchronized War restore(UUID id, UUID attacker, UUID defender, WarState state, WarOutcome outcome) {
+        return restore(id, attacker, defender, state, outcome, 0, 0);
+    }
+
+    /** Reinstate a war from storage, including its score. */
+    public synchronized War restore(UUID id, UUID attacker, UUID defender, WarState state, WarOutcome outcome,
+                                    int attackerScore, int defenderScore) {
         War war = new War(id, attacker, defender);
+        war.setScores(attackerScore, defenderScore);
         switch (state) {
             case DECLARED -> { /* already declared */ }
             case ACTIVE -> war.activate();

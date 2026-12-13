@@ -25,6 +25,13 @@ import dev.minigame.rpg.title.Titles;
  */
 public final class KingdomService {
 
+    /**
+     * Allowed kingdom names. Names are shown in rich chat messages, so anything that could open a
+     * formatting tag ({@code <}, {@code &}, {@code :}) is excluded.
+     */
+    private static final java.util.regex.Pattern VALID_NAME =
+            java.util.regex.Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N} '_-]{2,23}");
+
     private final Map<UUID, Kingdom> byId = new ConcurrentHashMap<>();
     private final Map<String, UUID> byName = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> playerKingdom = new ConcurrentHashMap<>();
@@ -53,6 +60,10 @@ public final class KingdomService {
         String trimmed = name.trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("a kingdom name must not be blank");
+        }
+        if (!VALID_NAME.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("a kingdom name must be 3-24 letters, digits, spaces, ' - or _, "
+                    + "starting with a letter or digit");
         }
         String key = trimmed.toLowerCase();
         if (byName.containsKey(key)) {

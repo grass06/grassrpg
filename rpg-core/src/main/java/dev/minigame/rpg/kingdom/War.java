@@ -17,6 +17,8 @@ public final class War {
     private final UUID defender;
     private WarState state = WarState.DECLARED;
     private WarOutcome outcome;
+    private int attackerScore;
+    private int defenderScore;
 
     public War(UUID id, UUID attacker, UUID defender) {
         this.id = Objects.requireNonNull(id, "id");
@@ -55,6 +57,40 @@ public final class War {
     /** Whether this war is not yet finished (declared or active). */
     public boolean isOngoing() {
         return state != WarState.ENDED;
+    }
+
+    public int attackerScore() {
+        return attackerScore;
+    }
+
+    public int defenderScore() {
+        return defenderScore;
+    }
+
+    /** The score of the given side (must be one of the two kingdoms in this war). */
+    public int scoreOf(UUID kingdomId) {
+        if (attacker.equals(kingdomId)) {
+            return attackerScore;
+        }
+        if (defender.equals(kingdomId)) {
+            return defenderScore;
+        }
+        throw new IllegalArgumentException("kingdom is not part of this war");
+    }
+
+    void addScore(UUID side, int points) {
+        if (attacker.equals(side)) {
+            attackerScore += points;
+        } else if (defender.equals(side)) {
+            defenderScore += points;
+        } else {
+            throw new IllegalArgumentException("kingdom is not part of this war");
+        }
+    }
+
+    void setScores(int attackerScore, int defenderScore) {
+        this.attackerScore = Math.max(0, attackerScore);
+        this.defenderScore = Math.max(0, defenderScore);
     }
 
     void activate() {

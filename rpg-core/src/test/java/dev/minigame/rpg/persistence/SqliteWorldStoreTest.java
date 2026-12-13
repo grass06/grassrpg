@@ -45,6 +45,8 @@ class SqliteWorldStoreTest {
         Kingdom camelot = kingdoms.create("Camelot", king2);
         War war = wars.declare(avalon.id(), camelot.id());
         wars.activate(war.id());
+        wars.recordKill(avalon.id(), camelot.id(), true);   // 3 points
+        wars.recordKill(camelot.id(), avalon.id(), false);  // 1 point
 
         reputation.adjust(king, "avalon", 600);
         reputation.adjust(king, "camelot", -300);
@@ -76,6 +78,8 @@ class SqliteWorldStoreTest {
         assertEquals(king, t2.holderOf(Titles.FIRST_KING.id()).orElseThrow(), "First King persisted");
 
         War loadedWar = w2.ongoingWarBetween(loadedAvalon.id(), k2.byName("Camelot").orElseThrow().id()).orElseThrow();
+        assertEquals(3, loadedWar.attackerScore(), "war score survives a restart");
+        assertEquals(1, loadedWar.defenderScore());
         assertEquals(dev.minigame.rpg.kingdom.WarState.ACTIVE, loadedWar.state());
 
         assertEquals(ReputationTier.TRUSTED, r2.tier(king, "avalon"));

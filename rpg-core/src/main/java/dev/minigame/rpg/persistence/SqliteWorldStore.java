@@ -64,7 +64,21 @@ public final class SqliteWorldStore implements AutoCloseable {
             st.executeUpdate("CREATE TABLE IF NOT EXISTS market_goods (good_id TEXT PRIMARY KEY, "
                     + "multiplier REAL NOT NULL)");
             st.executeUpdate("CREATE TABLE IF NOT EXISTS market_meta (k TEXT PRIMARY KEY, v REAL NOT NULL)");
+            ensureColumn(st, "wars", "attacker_score", "INTEGER NOT NULL DEFAULT 0");
+            ensureColumn(st, "wars", "defender_score", "INTEGER NOT NULL DEFAULT 0");
         }
+    }
+
+    /** Adds a column to an existing table if an older database doesn't have it yet. */
+    private static void ensureColumn(Statement st, String table, String column, String definition) throws SQLException {
+        try (ResultSet rs = st.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (rs.next()) {
+                if (column.equalsIgnoreCase(rs.getString("name"))) {
+                    return;
+                }
+            }
+        }
+        st.executeUpdate("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
     }
 
     public synchronized void save(KingdomService kingdoms, ClaimMap claims, WarService wars,
@@ -133,13 +147,16 @@ public final class SqliteWorldStore implements AutoCloseable {
 
     private void saveWars(WarService wars) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-                "INSERT INTO wars (id, attacker, defender, state, outcome) VALUES (?, ?, ?, ?, ?)")) {
+                "INSERT INTO wars (id, attacker, defender, state, outcome, attacker_score, defender_score) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
             for (War w : wars.all()) {
                 ps.setString(1, w.id().toString());
                 ps.setString(2, w.attacker().toString());
                 ps.setString(3, w.defender().toString());
                 ps.setString(4, w.state().name());
                 ps.setString(5, w.outcome().map(Enum::name).orElse(null));
+                ps.setInt(6, w.attackerScore());
+                ps.setInt(7, w.defenderScore());
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -222,13 +239,14 @@ public final class SqliteWorldStore implements AutoCloseable {
 
     private void loadWars(WarService wars) throws SQLException {
         try (Statement st = connection.createStatement();
-             ResultSet rs = st.executeQuery("SELECT id, attacker, defender, state, outcome FROM wars")) {
+             ResultSet rs = st.executeQuery("SELECT id, attacker, defender, state, outcome, attacker_score, defender_score FROM wars")) {
             while (rs.next()) {
                 String outcome = rs.getString("outcome");
                 wars.restore(UUID.fromString(rs.getString("id")), UUID.fromString(rs.getString("attacker")),
                         UUID.fromString(rs.getString("defender")),
                         dev.minigame.rpg.kingdom.WarState.valueOf(rs.getString("state")),
-                        outcome == null ? null : WarOutcome.valueOf(outcome));
+                        outcome == null ? null : WarOutcome.valueOf(outcome),
+                        rs.getInt("attacker_score"), rs.getInt("defender_score"));
             }
         }
     }

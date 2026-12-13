@@ -221,8 +221,9 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             case "declare" -> warDeclare(player, args);
             case "accept" -> warAccept(player, args);
             case "end", "truce" -> warEnd(player, args);
+            case "surrender", "yield" -> warSurrender(player, args);
             case "list" -> warList(player);
-            default -> player.sendRichMessage("<gold>/war <gray>— <white>declare <kingdom><gray>, <white>accept <kingdom><gray>, <white>end <kingdom><gray>, <white>list");
+            default -> player.sendRichMessage("<gold>/war <gray>— <white>declare <kingdom><gray>, <white>accept <kingdom><gray>, <white>end <kingdom><gray>, <white>surrender <kingdom><gray>, <white>list");
         }
         return true;
     }
@@ -285,6 +286,24 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                 + other.name() + "<green>.");
     }
 
+    private void warSurrender(Player player, String[] args) {
+        Kingdom mine = managedKingdom(player);
+        if (mine == null) {
+            return;
+        }
+        Kingdom other = otherKingdom(player, args);
+        if (other == null) {
+            return;
+        }
+        Optional<War> war = wars.ongoingWarBetween(mine.id(), other.id());
+        if (war.isEmpty()) {
+            player.sendRichMessage("<gray>You aren't at war with them.");
+            return;
+        }
+        wars.surrender(war.get().id(), mine.id());
+        WarConclusion.conclude(war.get(), kingdoms, claims);
+    }
+
     private void warList(Player player) {
         Optional<Kingdom> mine = kingdoms.kingdomOf(player.getUniqueId());
         if (mine.isEmpty()) {
@@ -300,7 +319,9 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         for (War w : ongoing) {
             UUID foe = w.attacker().equals(mine.get().id()) ? w.defender() : w.attacker();
             String foeName = kingdoms.byId(foe).map(Kingdom::name).orElse("unknown");
-            player.sendRichMessage("<gray> • <white>" + foeName + " <dark_gray>(" + w.state() + ")");
+            player.sendRichMessage("<gray> • <white>" + foeName + " <dark_gray>(" + w.state() + ") <gray>score <white>"
+                    + w.scoreOf(mine.get().id()) + " - " + w.scoreOf(foe) + " <dark_gray>(first to "
+                    + WarService.SCORE_TO_WIN + ")");
         }
     }
 
@@ -353,7 +374,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (command.getName().equalsIgnoreCase("war")) {
             if (args.length == 1) {
-                return prefix(List.of("declare", "accept", "end", "list"), args[0]);
+                return prefix(List.of("declare", "accept", "end", "surrender", "list"), args[0]);
             }
             if (args.length == 2) {
                 return prefix(kingdomNames(), args[1]);

@@ -120,4 +120,15 @@ class KingdomServiceTest {
         Kingdom k = svc.create("Avalon", UUID.randomUUID());
         assertSame(k, svc.byName("  AVALON ").orElseThrow());
     }
+
+    @Test
+    void kingdomNamesCannotCarryChatFormattingOrCommands() {
+        KingdomService ks = new KingdomService(new dev.minigame.rpg.title.TitleService(), new ClaimMap());
+        for (String bad : new String[] {"<red>Evil", "<click:run_command:/op me>Hi", "a", "x".repeat(25),
+                "Bad&Name", "  ", "-Dash"}) {
+            assertThrows(IllegalArgumentException.class, () -> ks.create(bad, java.util.UUID.randomUUID()), bad);
+        }
+        assertEquals("Avalon of the North", ks.create("Avalon of the North", java.util.UUID.randomUUID()).name());
+        assertEquals("King's-Rest_2", ks.create("King's-Rest_2", java.util.UUID.randomUUID()).name());
+    }
 }

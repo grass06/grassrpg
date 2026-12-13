@@ -138,6 +138,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             rpg.setTabCompleter(command);
         }
 
+        getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars), this);
         KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles);
         for (String name : new String[] {"kingdom", "war"}) {
             var cmd = getCommand(name);
