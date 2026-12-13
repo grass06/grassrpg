@@ -1,12 +1,16 @@
 package dev.minigame.rpg.plugin;
 
 import dev.minigame.rpg.combat.DummyManager;
+import dev.minigame.rpg.kingdom.ClaimMap;
+import dev.minigame.rpg.kingdom.KingdomService;
+import dev.minigame.rpg.kingdom.WarService;
 import dev.minigame.rpg.npc.NpcManager;
 import dev.minigame.rpg.profile.ProfileRepository;
 import dev.minigame.rpg.profile.ProfileService;
 import dev.minigame.rpg.persistence.SqliteProfileRepository;
 import dev.minigame.rpg.skill.StandardXpCurve;
 import dev.minigame.rpg.skill.XpCurve;
+import dev.minigame.rpg.title.TitleService;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -37,6 +41,10 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private ProfileService profiles;
     private NpcManager npcs;
     private DummyManager dummies;
+    private TitleService titles;
+    private ClaimMap claims;
+    private KingdomService kingdoms;
+    private WarService wars;
     private BukkitTask autosaveTask;
     private BukkitTask animationTask;
     private BukkitTask dummyTask;
@@ -59,6 +67,11 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         profiles = new ProfileService(repository);
         npcs = new NpcManager(profiles, xpCurve);
         dummies = new DummyManager(profiles, xpCurve);
+        // Kingdoms/claims/titles/wars live in memory for now (persistence is the next increment).
+        titles = new TitleService();
+        claims = new ClaimMap();
+        kingdoms = new KingdomService(titles, claims);
+        wars = new WarService();
         // Remove any RPG entities left behind by a previous run.
         npcs.despawnAll(getServer().getWorlds());
         dummies.despawnAll(getServer().getWorlds());
@@ -74,6 +87,15 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         if (rpg != null) {
             rpg.setExecutor(command);
             rpg.setTabCompleter(command);
+        }
+
+        KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles);
+        for (String name : new String[] {"kingdom", "war"}) {
+            var cmd = getCommand(name);
+            if (cmd != null) {
+                cmd.setExecutor(kingdomCommand);
+                cmd.setTabCompleter(kingdomCommand);
+            }
         }
 
         autosaveTask = getServer().getScheduler()
