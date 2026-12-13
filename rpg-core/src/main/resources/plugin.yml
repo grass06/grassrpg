@@ -1,0 +1,14 @@
+name: GrassRPG
+version: ${project.version}
+main: dev.minigame.rpg.plugin.RpgCorePlugin
+api-version: '1.21'
+author: minigame
+description: Core of the GrassRPG open-world RPG — profiles, currency, skills.
+commands:
+  rpg:
+    description: GrassRPG player commands (balance, pay, skills)
+    usage: /rpg [balance|pay|skills]
+permissions:
+  rpg.admin:
+    description: Admin/testing commands for GrassRPG
+    default: op
