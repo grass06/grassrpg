@@ -8,6 +8,11 @@ import dev.minigame.rpg.dialogue.GroqChatClient;
 import dev.minigame.rpg.dialogue.LocalDialogueParser;
 import dev.minigame.rpg.dialogue.NpcPersona;
 import dev.minigame.rpg.kingdom.ClaimMap;
+import dev.minigame.rpg.life.NpcIdentity;
+import dev.minigame.rpg.life.PersonaFactory;
+import dev.minigame.rpg.life.Routines;
+import dev.minigame.rpg.profile.PlayerProfile;
+import dev.minigame.rpg.reputation.ReputationService;
 import dev.minigame.rpg.kingdom.KingdomService;
 import dev.minigame.rpg.kingdom.WarService;
 import dev.minigame.rpg.npc.NpcManager;
@@ -52,7 +57,11 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private KingdomService kingdoms;
     private WarService wars;
     private ConversationManager conversations;
+    private ReputationService reputation;
     private BukkitTask conversationTimeoutTask;
+
+    /** The faction id ordinary village NPCs regard the player by, until they belong to a kingdom. */
+    private static final String VILLAGE_FACTION = "village";
     private BukkitTask autosaveTask;
     private BukkitTask animationTask;
     private BukkitTask dummyTask;
@@ -80,6 +89,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         claims = new ClaimMap();
         kingdoms = new KingdomService(titles, claims);
         wars = new WarService();
+        reputation = new ReputationService();
 
         // NPC dialogue: Groq (or any OpenAI-compatible endpoint) when configured, local fallback otherwise.
         saveDefaultConfig();
@@ -102,7 +112,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             profiles.load(p.getUniqueId(), p.getName());
         }
 
-        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve, conversations);
+        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve, conversations, reputation);
         var rpg = getCommand("rpg");
         if (rpg != null) {
             rpg.setExecutor(command);
@@ -164,17 +174,33 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             return; // ignore the off-hand half of the interaction
         }
         // A talking NPC starts a conversation; otherwise fall through to job NPCs (e.g. the baker).
-        NpcPersona persona = npcs.personaFor(event.getRightClicked()).orElse(null);
-        if (persona != null) {
+        var identityId = npcs.identityIdFor(event.getRightClicked()).orElse(null);
+        if (identityId != null) {
             event.setCancelled(true);
-            if (!conversations.isTalking(event.getPlayer().getUniqueId())) {
-                conversations.start(event.getPlayer(), persona);
+            Player player = event.getPlayer();
+            if (!conversations.isTalking(player.getUniqueId())) {
+                conversations.start(player, buildPersona(identityId, player));
             }
             return;
         }
         if (npcs.handleRightClick(event.getPlayer(), event.getRightClicked())) {
             event.setCancelled(true);
         }
+    }
+
+    /** Build a talking NPC's persona fresh, folding in the time of day and how it regards this player. */
+    private NpcPersona buildPersona(java.util.UUID identityId, Player player) {
+        var village = npcs.village();
+        NpcIdentity self = village.identity(identityId).orElse(null);
+        if (self == null) {
+            return new NpcPersona("Villager", "villager", "friendly", "A quiet village.");
+        }
+        int hour = Routines.hourFromDaytimeTicks(player.getWorld().getTime());
+        PlayerProfile profile = profiles.get(player.getUniqueId())
+                .orElseGet(() -> profiles.load(player.getUniqueId(), player.getName()));
+        return PersonaFactory.build(self, village.personality(identityId), village.graph(),
+                village.directory(), village.routine(identityId), hour,
+                reputation.tier(player.getUniqueId(), VILLAGE_FACTION), profile.dignity().tier());
     }
 
     private DialogueConfig loadDialogueConfig() {

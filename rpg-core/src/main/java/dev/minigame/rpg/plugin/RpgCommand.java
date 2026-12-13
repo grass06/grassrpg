@@ -8,7 +8,8 @@ import dev.minigame.rpg.craft.CraftingResolver;
 import dev.minigame.rpg.craft.Ingredient;
 import dev.minigame.rpg.craft.Recipe;
 import dev.minigame.rpg.craft.Recipes;
-import dev.minigame.rpg.dialogue.NpcPersona;
+import dev.minigame.rpg.reputation.ReputationService;
+import dev.minigame.rpg.reputation.ReputationTier;
 import dev.minigame.rpg.job.Baker;
 import dev.minigame.rpg.job.Job;
 import dev.minigame.rpg.job.Jobs;
@@ -53,16 +54,18 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     private final DummyManager dummies;
     private final XpCurve curve;
     private final ConversationManager conversations;
+    private final ReputationService reputation;
     private final Random rng = new Random();
 
     public RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, DummyManager dummies,
-                      XpCurve curve, ConversationManager conversations) {
+                      XpCurve curve, ConversationManager conversations, ReputationService reputation) {
         this.plugin = plugin;
         this.profiles = profiles;
         this.npcs = npcs;
         this.dummies = dummies;
         this.curve = curve;
         this.conversations = conversations;
+        this.reputation = reputation;
     }
 
     @Override
@@ -72,6 +75,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             case "balance", "bal" -> balance(sender);
             case "pay" -> pay(sender, args);
             case "skills", "skill" -> skills(sender);
+            case "rep", "reputation" -> reputation(sender);
             case "job", "jobs" -> job(sender, args);
             case "bake" -> bake(sender);
             case "craft" -> craft(sender, args);
@@ -93,6 +97,31 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
         }
         PlayerProfile profile = profileOf(player);
         sender.sendRichMessage("<gold>Purse: <yellow>" + profile.purse().balance());
+        sender.sendRichMessage("<gold>Dignity: <yellow>" + titleCase(profile.dignity().tier().name())
+                + " <dark_gray>(" + profile.dignity().score() + ")");
+    }
+
+    private void reputation(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendRichMessage("<red>Only players have a reputation.");
+            return;
+        }
+        Map<String, Integer> standings = reputation.standings(player.getUniqueId());
+        if (standings.isEmpty()) {
+            sender.sendRichMessage("<gray>You have no particular reputation anywhere yet.");
+            return;
+        }
+        sender.sendRichMessage("<gold>Reputation:");
+        standings.forEach((faction, score) -> {
+            ReputationTier tier = ReputationTier.forScore(score);
+            sender.sendRichMessage("<gray> • <white>" + faction + " <yellow>" + titleCase(tier.name())
+                    + " <dark_gray>(" + score + ")");
+        });
+    }
+
+    private static String titleCase(String enumName) {
+        String lower = enumName.toLowerCase(Locale.ROOT).replace('_', ' ');
+        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
     }
 
     private void pay(CommandSender sender, String[] args) {
@@ -324,11 +353,9 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
         if (args.length >= 2 && args[1].equalsIgnoreCase("talker")) {
             String name = args.length >= 3 ? args[2] : "Villager";
             String role = args.length >= 4 ? joinFrom(args, 3) : "villager";
-            NpcPersona persona = new NpcPersona(name, role,
-                    "friendly and talkative", "A quiet medieval village on the edge of the kingdom.");
-            npcs.spawnTalker(player.getLocation(), persona);
+            npcs.spawnTalker(player.getLocation(), name, role);
             sender.sendRichMessage("<green>Spawned <white>" + name + "<green> (" + role
-                    + "). Right-click to talk; say <white>bye<green> to leave.");
+                    + "), with a family and a daily routine. Right-click to talk; say <white>bye<green> to leave.");
             return;
         }
         sender.sendRichMessage("<red>Usage: /rpg npc spawn  |  /rpg npc talker [name] [role...]");
@@ -408,7 +435,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     }
 
     private void help(CommandSender sender) {
-        sender.sendRichMessage("<gold>GrassRPG <gray>— <white>balance<gray>, <white>pay<gray>, <white>skills<gray>, <white>job<gray>, <white>recipes<gray>, <white>craft <id><gray>, <white>bake");
+        sender.sendRichMessage("<gold>GrassRPG <gray>— <white>balance<gray>, <white>pay<gray>, <white>skills<gray>, <white>rep<gray>, <white>job<gray>, <white>recipes<gray>, <white>craft <id><gray>, <white>bake");
         if (sender.hasPermission("rpg.admin")) {
             sender.sendRichMessage("<dark_gray>admin: /rpg give <amount>, /rpg addxp <skill> <amount>, /rpg npc spawn, /rpg dummy spawn");
         }
@@ -443,7 +470,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> subs = new ArrayList<>(List.of("balance", "pay", "skills", "job", "recipes", "craft", "bake"));
+            List<String> subs = new ArrayList<>(List.of("balance", "pay", "skills", "rep", "job", "recipes", "craft", "bake", "leave"));
             if (sender.hasPermission("rpg.admin")) {
                 subs.add("give");
                 subs.add("addxp");

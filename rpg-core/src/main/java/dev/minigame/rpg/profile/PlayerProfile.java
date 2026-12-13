@@ -1,6 +1,7 @@
 package dev.minigame.rpg.profile;
 
 import dev.minigame.rpg.economy.Purse;
+import dev.minigame.rpg.reputation.Dignity;
 import dev.minigame.rpg.skill.SkillSet;
 
 import java.time.Instant;
@@ -20,21 +21,23 @@ public final class PlayerProfile {
     private volatile String jobId; // null = no job chosen yet
     private final Purse purse;
     private final SkillSet skills;
+    private volatile Dignity dignity;
 
-    /** A brand-new profile with an empty purse, no skills and no job. */
+    /** A brand-new profile with an empty purse, no skills, no job and starting dignity. */
     public PlayerProfile(UUID playerId, String lastKnownName) {
-        this(playerId, lastKnownName, Instant.now(), null, new Purse(), new SkillSet());
+        this(playerId, lastKnownName, Instant.now(), null, new Purse(), new SkillSet(), Dignity.START.score());
     }
 
     /** Rehydrates an existing profile from storage. */
     public PlayerProfile(UUID playerId, String lastKnownName, Instant createdAt, String jobId,
-                         Purse purse, SkillSet skills) {
+                         Purse purse, SkillSet skills, long dignity) {
         this.playerId = Objects.requireNonNull(playerId, "playerId");
         this.lastKnownName = lastKnownName;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.jobId = jobId;
         this.purse = Objects.requireNonNull(purse, "purse");
         this.skills = Objects.requireNonNull(skills, "skills");
+        this.dignity = new Dignity(dignity);
     }
 
     public UUID playerId() {
@@ -68,5 +71,17 @@ public final class PlayerProfile {
 
     public SkillSet skills() {
         return skills;
+    }
+
+    public Dignity dignity() {
+        return dignity;
+    }
+
+    public void adjustDignity(long delta) {
+        this.dignity = this.dignity.adjust(delta);
+    }
+
+    public void setDignity(long score) {
+        this.dignity = new Dignity(score);
     }
 }

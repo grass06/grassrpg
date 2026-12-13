@@ -27,6 +27,7 @@ class SqliteProfileRepositoryTest {
         p.skills().addXp("baking", 250, curve);
         p.skills().addXp("mining", 10, curve);
         p.setJobId("baker");
+        p.adjustDignity(350);
         repo.save(p);
         repo.close();
 
@@ -38,6 +39,8 @@ class SqliteProfileRepositoryTest {
         assertEquals(Money.of(1, 2, 3, 4), loaded.purse().balance());
         assertEquals(250L, loaded.skills().get("baking").totalXp());
         assertEquals(10L, loaded.skills().get("mining").totalXp());
+        assertEquals(350L, loaded.dignity().score());
+        assertEquals(dev.minigame.rpg.reputation.DignityTier.HONORED, loaded.dignity().tier());
         reopened.close();
     }
 

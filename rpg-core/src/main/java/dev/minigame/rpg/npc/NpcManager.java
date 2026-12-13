@@ -1,6 +1,8 @@
 package dev.minigame.rpg.npc;
 
-import dev.minigame.rpg.dialogue.NpcPersona;
+import dev.minigame.rpg.life.NpcIdentity;
+import dev.minigame.rpg.life.Routines;
+import dev.minigame.rpg.life.Village;
 import dev.minigame.rpg.job.Baker;
 import dev.minigame.rpg.job.Job;
 import dev.minigame.rpg.job.Jobs;
@@ -44,8 +46,10 @@ public final class NpcManager {
     public static final String BAKER_TAG = "grassrpg_baker";
     public static final String TALKER_TAG = "grassrpg_talker";
 
-    /** Personas for talking NPCs, keyed by the NPC entity's UUID. */
-    private final Map<UUID, NpcPersona> personas = new ConcurrentHashMap<>();
+    /** The lives of all NPCs (family, routines, personalities). */
+    private final Village village = new Village();
+    /** Maps a spawned talking-NPC entity to its identity id in the {@link #village}. */
+    private final Map<UUID, UUID> talkerIdentity = new ConcurrentHashMap<>();
 
     private final ProfileService profiles;
     private final XpCurve curve;
@@ -72,7 +76,7 @@ public final class NpcManager {
             }
         }
         rigs.clear();
-        personas.clear();
+        talkerIdentity.clear();
     }
 
     /** Spawns a baker NPC at the given location (facing the location's yaw). */
@@ -103,14 +107,20 @@ public final class NpcManager {
 
     /**
      * Spawns a talking NPC — a configured {@link Villager} (no AI, invulnerable, silent, persistent)
-     * carrying a {@link NpcPersona}. Right-clicking it starts a typed conversation (handled by the
-     * conversation layer, which looks the persona up via {@link #personaFor}).
+     * — and gives it a life: an {@link NpcIdentity} with a personality, a daily routine and a small
+     * family, all recorded in the {@link #village}. Right-clicking it starts a typed conversation; the
+     * conversation layer builds the persona fresh from the village via {@link #identityIdFor}.
      */
-    public Villager spawnTalker(Location location, NpcPersona persona) {
+    public Villager spawnTalker(Location location, String name, String role) {
         World world = location.getWorld();
         if (world == null) {
             return null;
         }
+        NpcIdentity identity = new NpcIdentity(UUID.randomUUID(), name, role, 38);
+        village.add(identity, "friendly, talkative and rooted in village life",
+                Routines.villager("home", "the " + role + "'s workplace"));
+        village.generateFamily(identity, name + "'s spouse", name + "'s child", "home");
+
         Villager npc = world.spawn(location, Villager.class, v -> {
             v.setAI(false);
             v.setInvulnerable(true);
@@ -118,21 +128,26 @@ public final class NpcManager {
             v.setPersistent(true);
             v.setCollidable(false);
             v.setRemoveWhenFarAway(false);
-            v.customName(net.kyori.adventure.text.Component.text(persona.name()));
+            v.customName(net.kyori.adventure.text.Component.text(name));
             v.setCustomNameVisible(true);
             v.addScoreboardTag(NPC_TAG);
             v.addScoreboardTag(TALKER_TAG);
         });
-        personas.put(npc.getUniqueId(), persona);
+        talkerIdentity.put(npc.getUniqueId(), identity.id());
         return npc;
     }
 
-    /** The persona of a talking NPC, if {@code clicked} is one. */
-    public Optional<NpcPersona> personaFor(Entity clicked) {
+    /** The village the NPCs live in (identities, relationships, routines). */
+    public Village village() {
+        return village;
+    }
+
+    /** The identity id of a talking NPC, if {@code clicked} is one. */
+    public Optional<UUID> identityIdFor(Entity clicked) {
         if (!clicked.getScoreboardTags().contains(TALKER_TAG)) {
             return Optional.empty();
         }
-        return Optional.ofNullable(personas.get(clicked.getUniqueId()));
+        return Optional.ofNullable(talkerIdentity.get(clicked.getUniqueId()));
     }
 
     private static final int ANIMATION_PERIOD = 10; // ticks between keyframes

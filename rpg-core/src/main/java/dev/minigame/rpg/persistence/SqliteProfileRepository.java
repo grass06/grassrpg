@@ -52,8 +52,10 @@ public final class SqliteProfileRepository implements ProfileRepository {
                         name        TEXT,
                         created_at  INTEGER NOT NULL,
                         copper      INTEGER NOT NULL,
-                        job         TEXT
+                        job         TEXT,
+                        dignity     INTEGER NOT NULL DEFAULT 0
                     )""");
+            ensureColumn(st, "profiles", "dignity", "INTEGER NOT NULL DEFAULT 0");
             st.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS skills (
                         player_id   TEXT NOT NULL,
@@ -61,6 +63,22 @@ public final class SqliteProfileRepository implements ProfileRepository {
                         total_xp    INTEGER NOT NULL,
                         PRIMARY KEY (player_id, skill_id)
                     )""");
+        }
+    }
+
+    /** Add a column to an existing table if a prior schema version lacked it (forward migration). */
+    private void ensureColumn(Statement st, String table, String column, String definition) throws SQLException {
+        boolean present = false;
+        try (ResultSet rs = st.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (rs.next()) {
+                if (column.equalsIgnoreCase(rs.getString("name"))) {
+                    present = true;
+                    break;
+                }
+            }
+        }
+        if (!present) {
+            st.executeUpdate("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
         }
     }
 
@@ -72,8 +90,9 @@ public final class SqliteProfileRepository implements ProfileRepository {
             String job;
             Instant createdAt;
             long copper;
+            long dignity;
             try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT name, created_at, copper, job FROM profiles WHERE player_id = ?")) {
+                    "SELECT name, created_at, copper, job, dignity FROM profiles WHERE player_id = ?")) {
                 ps.setString(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
@@ -83,6 +102,7 @@ public final class SqliteProfileRepository implements ProfileRepository {
                     createdAt = Instant.ofEpochMilli(rs.getLong("created_at"));
                     copper = rs.getLong("copper");
                     job = rs.getString("job");
+                    dignity = rs.getLong("dignity");
                 }
             }
             Map<String, SkillProgress> skills = new HashMap<>();
@@ -96,7 +116,8 @@ public final class SqliteProfileRepository implements ProfileRepository {
                 }
             }
             return Optional.of(new PlayerProfile(
-                    playerId, name, createdAt, job, new Purse(Money.ofCopper(copper)), new SkillSet(skills)));
+                    playerId, name, createdAt, job, new Purse(Money.ofCopper(copper)), new SkillSet(skills),
+                    dignity));
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to load profile " + playerId, e);
         }
@@ -108,14 +129,17 @@ public final class SqliteProfileRepository implements ProfileRepository {
             connection.setAutoCommit(false);
             String id = profile.playerId().toString();
             try (PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO profiles (player_id, name, created_at, copper, job) VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO profiles (player_id, name, created_at, copper, job, dignity)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(player_id) DO UPDATE SET
-                        name = excluded.name, copper = excluded.copper, job = excluded.job""")) {
+                        name = excluded.name, copper = excluded.copper, job = excluded.job,
+                        dignity = excluded.dignity""")) {
                 ps.setString(1, id);
                 ps.setString(2, profile.lastKnownName());
                 ps.setLong(3, profile.createdAt().toEpochMilli());
                 ps.setLong(4, profile.purse().balance().copper());
                 ps.setString(5, profile.jobId());
+                ps.setLong(6, profile.dignity().score());
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = connection.prepareStatement("""

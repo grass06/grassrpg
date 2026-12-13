@@ -30,6 +30,7 @@ public final class InMemoryProfileRepository implements ProfileRepository {
     private static PlayerProfile copy(PlayerProfile p) {
         Purse purse = new Purse(p.purse().balance());
         SkillSet skills = new SkillSet(Map.copyOf(p.skills().view()));
-        return new PlayerProfile(p.playerId(), p.lastKnownName(), p.createdAt(), p.jobId(), purse, skills);
+        return new PlayerProfile(p.playerId(), p.lastKnownName(), p.createdAt(), p.jobId(), purse, skills,
+                p.dignity().score());
     }
 }
