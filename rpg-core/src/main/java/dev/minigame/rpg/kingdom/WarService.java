@@ -46,6 +46,18 @@ public final class WarService {
         require(warId).end(outcome);
     }
 
+    /** Reinstate a war from storage in whatever state it was last saved. */
+    public synchronized War restore(UUID id, UUID attacker, UUID defender, WarState state, WarOutcome outcome) {
+        War war = new War(id, attacker, defender);
+        switch (state) {
+            case DECLARED -> { /* already declared */ }
+            case ACTIVE -> war.activate();
+            case ENDED -> war.end(outcome);
+        }
+        byId.put(id, war);
+        return war;
+    }
+
     public Optional<War> byId(UUID warId) {
         return Optional.ofNullable(byId.get(warId));
     }

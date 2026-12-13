@@ -19,6 +19,7 @@ import dev.minigame.rpg.npc.NpcManager;
 import dev.minigame.rpg.profile.ProfileRepository;
 import dev.minigame.rpg.profile.ProfileService;
 import dev.minigame.rpg.persistence.SqliteProfileRepository;
+import dev.minigame.rpg.persistence.SqliteWorldStore;
 import dev.minigame.rpg.skill.StandardXpCurve;
 import dev.minigame.rpg.skill.XpCurve;
 import dev.minigame.rpg.title.TitleService;
@@ -58,6 +59,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private WarService wars;
     private ConversationManager conversations;
     private ReputationService reputation;
+    private SqliteWorldStore worldStore;
     private BukkitTask conversationTimeoutTask;
 
     /** The faction id ordinary village NPCs regard the player by, until they belong to a kingdom. */
@@ -90,6 +92,14 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         kingdoms = new KingdomService(titles, claims);
         wars = new WarService();
         reputation = new ReputationService();
+        // Restore persisted world state (kingdoms, claims, titles, wars, reputation).
+        try {
+            worldStore = new SqliteWorldStore(getDataFolder().toPath().resolve("world.db"));
+            worldStore.load(kingdoms, claims, wars, titles, reputation);
+            getLogger().info("Loaded " + kingdoms.count() + " kingdom(s) from storage.");
+        } catch (RuntimeException e) {
+            getLogger().severe("Could not load world state (continuing with an empty world): " + e.getMessage());
+        }
 
         // NPC dialogue: Groq (or any OpenAI-compatible endpoint) when configured, local fallback otherwise.
         saveDefaultConfig();
@@ -129,7 +139,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
 
         autosaveTask = getServer().getScheduler()
-                .runTaskTimerAsynchronously(this, profiles::saveAll, AUTOSAVE_TICKS, AUTOSAVE_TICKS);
+                .runTaskTimerAsynchronously(this, this::saveState, AUTOSAVE_TICKS, AUTOSAVE_TICKS);
         animationTask = getServer().getScheduler()
                 .runTaskTimer(this, npcs::tickAnimations, ANIMATION_TICKS, ANIMATION_TICKS);
         dummyTask = getServer().getScheduler()
@@ -160,11 +170,22 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         if (dummies != null) {
             dummies.despawnAll(getServer().getWorlds());
         }
+        saveState();
+        if (repository != null) {
+            repository.close();
+        }
+        if (worldStore != null) {
+            worldStore.close();
+        }
+    }
+
+    /** Persist everything — player profiles and world state. Safe to call from any thread. */
+    private void saveState() {
         if (profiles != null) {
             profiles.saveAll();
         }
-        if (repository != null) {
-            repository.close();
+        if (worldStore != null) {
+            worldStore.save(kingdoms, claims, wars, titles, reputation);
         }
     }
 

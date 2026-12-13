@@ -10,6 +10,9 @@ import dev.minigame.rpg.kingdom.WarOutcome;
 import dev.minigame.rpg.kingdom.WarService;
 import dev.minigame.rpg.title.TitleService;
 import dev.minigame.rpg.title.Titles;
+import dev.minigame.rpg.worldgen.Blueprint;
+import dev.minigame.rpg.worldgen.KingdomBuilder;
+import dev.minigame.rpg.worldgen.KingdomGenerator;
 import org.bukkit.Chunk;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -64,6 +67,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             case "info" -> info(player, args);
             case "claim" -> claim(player);
             case "unclaim" -> unclaim(player);
+            case "build" -> build(player);
             case "leave" -> leave(player);
             case "disband" -> disband(player);
             case "list" -> list(player);
@@ -146,6 +150,21 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         player.sendRichMessage("<gray>Released this chunk.");
     }
 
+    private void build(Player player) {
+        Kingdom k = managedKingdom(player);
+        if (k == null) {
+            return;
+        }
+        // The kingdom's own id seeds its look, so it always generates the same way; size grows with land.
+        int area = Math.max(1, claims.count(k.id()));
+        Blueprint bp = KingdomGenerator.generate(k.id().getMostSignificantBits(), area);
+        player.sendRichMessage("<gray>Raising <white>" + k.name() + "<gray> from the ground...");
+        int placed = KingdomBuilder.build(player.getWorld(), player.getLocation(), bp);
+        player.sendRichMessage("<green>Built your keep and walls here (<white>" + placed
+                + "<green> blocks, " + bp.palette().wall().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
+                + "). Mind the gate on the " + bp.gate().name().toLowerCase(java.util.Locale.ROOT) + " side.");
+    }
+
     private void leave(Player player) {
         Optional<Kingdom> k = kingdoms.kingdomOf(player.getUniqueId());
         if (k.isEmpty()) {
@@ -187,7 +206,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     }
 
     private void kingdomHelp(Player player) {
-        player.sendRichMessage("<gold>/kingdom <gray>— <white>found <name><gray>, <white>info [name]<gray>, <white>claim<gray>, <white>unclaim<gray>, <white>list<gray>, <white>leave<gray>, <white>disband");
+        player.sendRichMessage("<gold>/kingdom <gray>— <white>found <name><gray>, <white>info [name]<gray>, <white>claim<gray>, <white>unclaim<gray>, <white>build<gray>, <white>list<gray>, <white>leave<gray>, <white>disband");
     }
 
     // -------------------------------------------------------------------- /war
@@ -342,7 +361,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             return List.of();
         }
         if (args.length == 1) {
-            return prefix(List.of("found", "info", "claim", "unclaim", "list", "leave", "disband"), args[0]);
+            return prefix(List.of("found", "info", "claim", "unclaim", "build", "list", "leave", "disband"), args[0]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("info")) {
             return prefix(kingdomNames(), args[1]);

@@ -1,6 +1,9 @@
 package dev.minigame.rpg.kingdom;
 
+import dev.minigame.rpg.economy.Money;
+
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Map;
@@ -103,6 +106,29 @@ public final class KingdomService {
             playerKingdom.remove(member, kingdomId);
         }
         claims.releaseAll(kingdomId);
+    }
+
+    /**
+     * Reinstate a kingdom from storage, members and treasury intact, without running the
+     * create-time rules (unique-name check, First-King award) — the stored state is authoritative.
+     */
+    public synchronized Kingdom restore(UUID id, String name, UUID founder, Instant foundedAt,
+                                        Map<UUID, Rank> members, long treasuryCopper) {
+        Kingdom kingdom = new Kingdom(id, name, founder, foundedAt);
+        members.forEach((player, rank) -> {
+            if (!player.equals(founder)) {
+                kingdom.addMember(player, rank);
+            }
+        });
+        if (treasuryCopper > 0) {
+            kingdom.treasury().deposit(Money.ofCopper(treasuryCopper));
+        }
+        byId.put(id, kingdom);
+        byName.put(name.toLowerCase(), id);
+        for (UUID member : kingdom.members().keySet()) {
+            playerKingdom.put(member, id);
+        }
+        return kingdom;
     }
 
     public Optional<Kingdom> byId(UUID kingdomId) {

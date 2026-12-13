@@ -38,4 +38,17 @@ public final class ReputationService {
         Map<String, Integer> m = scores.get(player);
         return m == null ? Map.of() : Map.copyOf(m);
     }
+
+    /** A snapshot of every player's standings, for persistence. */
+    public Map<UUID, Map<String, Integer>> snapshot() {
+        Map<UUID, Map<String, Integer>> copy = new java.util.HashMap<>();
+        scores.forEach((player, m) -> copy.put(player, Map.copyOf(m)));
+        return copy;
+    }
+
+    /** Set a stored standing directly (load path). */
+    public void restore(UUID player, String factionId, int score) {
+        scores.computeIfAbsent(player, p -> new ConcurrentHashMap<>())
+                .put(factionId, ReputationTier.clamp(score));
+    }
 }

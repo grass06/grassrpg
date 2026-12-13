@@ -61,4 +61,9 @@ public final class ClaimMap {
     public int count(UUID kingdomId) {
         return (int) owners.values().stream().filter(owner -> owner.equals(kingdomId)).count();
     }
+
+    /** A snapshot of every claim (chunk -> owning kingdom), for persistence. */
+    public Map<ChunkPos, UUID> allClaims() {
+        return Map.copyOf(owners);
+    }
 }

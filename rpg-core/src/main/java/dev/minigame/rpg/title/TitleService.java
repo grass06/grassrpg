@@ -1,6 +1,7 @@
 package dev.minigame.rpg.title;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
@@ -51,5 +52,26 @@ public final class TitleService {
     /** The current holder of a unique title, if it has been awarded. */
     public Optional<UUID> holderOf(String uniqueTitleId) {
         return Optional.ofNullable(uniqueHolders.get(uniqueTitleId));
+    }
+
+    /** A snapshot of every player's held title ids, for persistence. */
+    public Map<UUID, Set<String>> snapshot() {
+        Map<UUID, Set<String>> copy = new HashMap<>();
+        held.forEach((player, titles) -> copy.put(player, Set.copyOf(titles)));
+        return copy;
+    }
+
+    /**
+     * Reinstate a held title from storage. Unlike {@link #award}, this never refuses — the stored
+     * state is authoritative — but it still records the unique-holder mapping so uniqueness holds
+     * going forward.
+     */
+    public void restore(UUID player, String titleId) {
+        held.computeIfAbsent(player, p -> ConcurrentHashMap.newKeySet()).add(titleId);
+        Titles.byId(titleId).ifPresent(t -> {
+            if (t.unique()) {
+                uniqueHolders.putIfAbsent(titleId, player);
+            }
+        });
     }
 }

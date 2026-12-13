@@ -1,0 +1,268 @@
+package dev.minigame.rpg.persistence;
+
+import dev.minigame.rpg.kingdom.ChunkPos;
+import dev.minigame.rpg.kingdom.ClaimMap;
+import dev.minigame.rpg.kingdom.Kingdom;
+import dev.minigame.rpg.kingdom.KingdomService;
+import dev.minigame.rpg.kingdom.Rank;
+import dev.minigame.rpg.kingdom.War;
+import dev.minigame.rpg.kingdom.WarOutcome;
+import dev.minigame.rpg.kingdom.WarService;
+import dev.minigame.rpg.reputation.ReputationService;
+import dev.minigame.rpg.title.TitleService;
+
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * SQLite persistence for the world-level RPG state that isn't tied to a single player profile:
+ * kingdoms and their members, land claims, titles, wars and faction reputation. These datasets are
+ * small, so saving rewrites them wholesale inside one transaction — simple and always consistent.
+ * On load, the stored state is replayed into the services through their {@code restore} hooks.
+ *
+ * <p>Like {@link SqliteProfileRepository}, a single connection is held and access is synchronized.
+ */
+public final class SqliteWorldStore implements AutoCloseable {
+
+    private final Connection connection;
+
+    public SqliteWorldStore(Path databaseFile) {
+        try {
+            Class.forName("org.sqlite.JDBC");
+            this.connection = DriverManager.getConnection("jdbc:sqlite:" + databaseFile.toString());
+            initSchema();
+        } catch (ClassNotFoundException | SQLException e) {
+            throw new IllegalStateException("Could not open the RPG world database at " + databaseFile, e);
+        }
+    }
+
+    private void initSchema() throws SQLException {
+        try (Statement st = connection.createStatement()) {
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS kingdoms (id TEXT PRIMARY KEY, name TEXT NOT NULL, "
+                    + "founder TEXT NOT NULL, founded_at INTEGER NOT NULL, treasury INTEGER NOT NULL DEFAULT 0)");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS kingdom_members (kingdom_id TEXT NOT NULL, "
+                    + "player_id TEXT NOT NULL, rank TEXT NOT NULL, PRIMARY KEY (kingdom_id, player_id))");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS claims (world TEXT NOT NULL, cx INTEGER NOT NULL, "
+                    + "cz INTEGER NOT NULL, kingdom_id TEXT NOT NULL, PRIMARY KEY (world, cx, cz))");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS titles (player_id TEXT NOT NULL, title_id TEXT NOT NULL, "
+                    + "PRIMARY KEY (player_id, title_id))");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS wars (id TEXT PRIMARY KEY, attacker TEXT NOT NULL, "
+                    + "defender TEXT NOT NULL, state TEXT NOT NULL, outcome TEXT)");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS reputation (player_id TEXT NOT NULL, "
+                    + "faction_id TEXT NOT NULL, score INTEGER NOT NULL, PRIMARY KEY (player_id, faction_id))");
+        }
+    }
+
+    public synchronized void save(KingdomService kingdoms, ClaimMap claims, WarService wars,
+                                  TitleService titles, ReputationService reputation) {
+        try {
+            connection.setAutoCommit(false);
+            for (String table : new String[] {"kingdoms", "kingdom_members", "claims", "titles", "wars", "reputation"}) {
+                try (Statement st = connection.createStatement()) {
+                    st.executeUpdate("DELETE FROM " + table);
+                }
+            }
+            saveKingdoms(kingdoms);
+            saveClaims(claims);
+            saveWars(wars);
+            saveTitles(titles);
+            saveReputation(reputation);
+            connection.commit();
+        } catch (SQLException e) {
+            rollbackQuietly();
+            throw new IllegalStateException("Failed to save world state", e);
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // nothing to do
+            }
+        }
+    }
+
+    private void saveKingdoms(KingdomService kingdoms) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO kingdoms (id, name, founder, founded_at, treasury) VALUES (?, ?, ?, ?, ?)");
+             PreparedStatement pm = connection.prepareStatement(
+                     "INSERT INTO kingdom_members (kingdom_id, player_id, rank) VALUES (?, ?, ?)")) {
+            for (Kingdom k : kingdoms.all()) {
+                ps.setString(1, k.id().toString());
+                ps.setString(2, k.name());
+                ps.setString(3, k.founder().toString());
+                ps.setLong(4, k.foundedAt().toEpochMilli());
+                ps.setLong(5, k.treasury().balance().copper());
+                ps.executeUpdate();
+                for (Map.Entry<UUID, Rank> e : k.members().entrySet()) {
+                    pm.setString(1, k.id().toString());
+                    pm.setString(2, e.getKey().toString());
+                    pm.setString(3, e.getValue().name());
+                    pm.addBatch();
+                }
+            }
+            pm.executeBatch();
+        }
+    }
+
+    private void saveClaims(ClaimMap claims) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO claims (world, cx, cz, kingdom_id) VALUES (?, ?, ?, ?)")) {
+            for (Map.Entry<ChunkPos, UUID> e : claims.allClaims().entrySet()) {
+                ps.setString(1, e.getKey().world());
+                ps.setInt(2, e.getKey().x());
+                ps.setInt(3, e.getKey().z());
+                ps.setString(4, e.getValue().toString());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    private void saveWars(WarService wars) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO wars (id, attacker, defender, state, outcome) VALUES (?, ?, ?, ?, ?)")) {
+            for (War w : wars.all()) {
+                ps.setString(1, w.id().toString());
+                ps.setString(2, w.attacker().toString());
+                ps.setString(3, w.defender().toString());
+                ps.setString(4, w.state().name());
+                ps.setString(5, w.outcome().map(Enum::name).orElse(null));
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    private void saveTitles(TitleService titles) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO titles (player_id, title_id) VALUES (?, ?)")) {
+            for (Map.Entry<UUID, Set<String>> e : titles.snapshot().entrySet()) {
+                for (String titleId : e.getValue()) {
+                    ps.setString(1, e.getKey().toString());
+                    ps.setString(2, titleId);
+                    ps.addBatch();
+                }
+            }
+            ps.executeBatch();
+        }
+    }
+
+    private void saveReputation(ReputationService reputation) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO reputation (player_id, faction_id, score) VALUES (?, ?, ?)")) {
+            for (Map.Entry<UUID, Map<String, Integer>> e : reputation.snapshot().entrySet()) {
+                for (Map.Entry<String, Integer> s : e.getValue().entrySet()) {
+                    ps.setString(1, e.getKey().toString());
+                    ps.setString(2, s.getKey());
+                    ps.setInt(3, s.getValue());
+                    ps.addBatch();
+                }
+            }
+            ps.executeBatch();
+        }
+    }
+
+    public synchronized void load(KingdomService kingdoms, ClaimMap claims, WarService wars,
+                                  TitleService titles, ReputationService reputation) {
+        try {
+            loadKingdoms(kingdoms);
+            loadClaims(claims);
+            loadWars(wars);
+            loadTitles(titles);
+            loadReputation(reputation);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to load world state", e);
+        }
+    }
+
+    private void loadKingdoms(KingdomService kingdoms) throws SQLException {
+        // members first, grouped by kingdom
+        Map<UUID, Map<UUID, Rank>> membersByKingdom = new HashMap<>();
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT kingdom_id, player_id, rank FROM kingdom_members")) {
+            while (rs.next()) {
+                membersByKingdom
+                        .computeIfAbsent(UUID.fromString(rs.getString("kingdom_id")), k -> new LinkedHashMap<>())
+                        .put(UUID.fromString(rs.getString("player_id")), Rank.valueOf(rs.getString("rank")));
+            }
+        }
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT id, name, founder, founded_at, treasury FROM kingdoms")) {
+            while (rs.next()) {
+                UUID id = UUID.fromString(rs.getString("id"));
+                Map<UUID, Rank> members = membersByKingdom.getOrDefault(id, new LinkedHashMap<>());
+                kingdoms.restore(id, rs.getString("name"), UUID.fromString(rs.getString("founder")),
+                        Instant.ofEpochMilli(rs.getLong("founded_at")), members, rs.getLong("treasury"));
+            }
+        }
+    }
+
+    private void loadClaims(ClaimMap claims) throws SQLException {
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT world, cx, cz, kingdom_id FROM claims")) {
+            while (rs.next()) {
+                claims.claim(new ChunkPos(rs.getString("world"), rs.getInt("cx"), rs.getInt("cz")),
+                        UUID.fromString(rs.getString("kingdom_id")));
+            }
+        }
+    }
+
+    private void loadWars(WarService wars) throws SQLException {
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT id, attacker, defender, state, outcome FROM wars")) {
+            while (rs.next()) {
+                String outcome = rs.getString("outcome");
+                wars.restore(UUID.fromString(rs.getString("id")), UUID.fromString(rs.getString("attacker")),
+                        UUID.fromString(rs.getString("defender")),
+                        dev.minigame.rpg.kingdom.WarState.valueOf(rs.getString("state")),
+                        outcome == null ? null : WarOutcome.valueOf(outcome));
+            }
+        }
+    }
+
+    private void loadTitles(TitleService titles) throws SQLException {
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT player_id, title_id FROM titles")) {
+            while (rs.next()) {
+                titles.restore(UUID.fromString(rs.getString("player_id")), rs.getString("title_id"));
+            }
+        }
+    }
+
+    private void loadReputation(ReputationService reputation) throws SQLException {
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT player_id, faction_id, score FROM reputation")) {
+            while (rs.next()) {
+                reputation.restore(UUID.fromString(rs.getString("player_id")),
+                        rs.getString("faction_id"), rs.getInt("score"));
+            }
+        }
+    }
+
+    private void rollbackQuietly() {
+        try {
+            connection.rollback();
+        } catch (SQLException ignored) {
+            // nothing to do
+        }
+    }
+
+    @Override
+    public synchronized void close() {
+        try {
+            connection.close();
+        } catch (SQLException ignored) {
+            // nothing to do
+        }
+    }
+}
