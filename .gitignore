@@ -1,0 +1,8 @@
+target/
+*.class
+.idea/
+*.iml
+.vscode/
+# local test servers / runtime data live outside the repo
+run/
+server/
