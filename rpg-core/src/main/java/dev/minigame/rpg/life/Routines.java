@@ -25,7 +25,7 @@ public final class Routines {
                 .block(12, 13, Activity.EAT, home)
                 .block(13, 18, Activity.WORK, workplace)
                 .block(18, 20, Activity.EAT, home)
-                .block(20, 22, Activity.SOCIALIZE, "the tavern")
+                .block(20, 22, Activity.SOCIALIZE, Anchors.TAVERN)
                 .build();
     }
 }

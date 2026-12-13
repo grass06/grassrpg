@@ -338,13 +338,26 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
                     + "), with a family and a daily routine. Right-click to talk; say <white>bye<green> to leave.");
             return;
         }
+        if (args.length >= 2 && args[1].equalsIgnoreCase("sethome")) {
+            npcs.setHomeOfNearest(player.getLocation(), 32)
+                    .ifPresentOrElse(
+                            name -> sender.sendRichMessage("<green>This is now <white>" + name
+                                    + "<green>'s home. They'll walk here to eat and sleep."),
+                            () -> sender.sendRichMessage("<red>No talking NPC within 32 blocks."));
+            return;
+        }
+        if (args.length >= 2 && args[1].equalsIgnoreCase("settavern")) {
+            npcs.setTavern(player.getLocation());
+            sender.sendRichMessage("<green>The village tavern is here. Villagers gather here from 20:00 to 22:00.");
+            return;
+        }
         if (args.length >= 2 && args[1].equalsIgnoreCase("merchant")) {
             String name = args.length >= 3 ? joinFrom(args, 2) : "Merchant";
             npcs.spawnMerchant(player.getLocation(), name);
             sender.sendRichMessage("<green>Spawned merchant <white>" + name + "<green>. Right-click to trade.");
             return;
         }
-        sender.sendRichMessage("<red>Usage: /rpg npc spawn  |  /rpg npc talker [name] [role...]  |  /rpg npc merchant [name]");
+        sender.sendRichMessage("<red>Usage: /rpg npc spawn  |  /rpg npc talker [name] [role...]  |  /rpg npc merchant [name]  |  /rpg npc sethome  |  /rpg npc settavern");
     }
 
     /** Admin shortcut to the market screen; players trade by visiting a merchant NPC. */
@@ -495,7 +508,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             return prefix(ids, args[2]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("npc") && sender.hasPermission("rpg.admin")) {
-            return prefix(new ArrayList<>(List.of("spawn", "talker", "merchant")), args[1]);
+            return prefix(new ArrayList<>(List.of("spawn", "talker", "merchant", "sethome", "settavern")), args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("dummy") && sender.hasPermission("rpg.admin")) {
             return prefix(new ArrayList<>(List.of("spawn")), args[1]);

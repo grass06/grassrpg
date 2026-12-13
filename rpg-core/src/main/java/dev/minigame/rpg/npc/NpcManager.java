@@ -1,6 +1,10 @@
 package dev.minigame.rpg.npc;
 
+import dev.minigame.rpg.life.Anchors;
 import dev.minigame.rpg.life.NpcIdentity;
+import dev.minigame.rpg.life.Point;
+import dev.minigame.rpg.life.TimeBlock;
+import dev.minigame.rpg.life.Walker;
 import dev.minigame.rpg.life.Routines;
 import dev.minigame.rpg.life.Village;
 import dev.minigame.rpg.job.Baker;
@@ -18,6 +22,9 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Transformation;
 import org.joml.AxisAngle4f;
@@ -51,6 +58,34 @@ public final class NpcManager {
     /** Maps a spawned talking-NPC entity to its identity id in the {@link #village}. */
     private final Map<UUID, UUID> talkerIdentity = new ConcurrentHashMap<>();
 
+    /** The routine place name every villager's home goes by. */
+    private static final String HOME_PLACE = "home";
+    /** Run {@link #tickRoutines} this often (ticks); each run is one walking step. */
+    public static final int ROUTINE_PERIOD = 20;
+    /** Blocks walked per step: a relaxed ~3 blocks a second. */
+    private static final double STRIDE = 3.0;
+
+    /** A talking NPC that walks its routine, keyed by identity id. */
+    private static final class Resident {
+        final UUID identityId;
+        final String name;
+        final Figure figure;
+        final Anchors anchors;
+        Point at;
+        String shownStatus = "";
+
+        Resident(UUID identityId, String name, Figure figure, Anchors anchors, Point at) {
+            this.identityId = identityId;
+            this.name = name;
+            this.figure = figure;
+            this.anchors = anchors;
+            this.at = at;
+        }
+    }
+
+    private final Map<UUID, Resident> residents = new ConcurrentHashMap<>();
+    private volatile Location tavern;
+
     private final ProfileService profiles;
     private final XpCurve curve;
 
@@ -77,6 +112,7 @@ public final class NpcManager {
         }
         rigs.clear();
         talkerIdentity.clear();
+        residents.clear();
     }
 
     /** Spawns a baker NPC at the given location (facing the location's yaw). */
@@ -108,10 +144,10 @@ public final class NpcManager {
     }
 
     /**
-     * Spawns a talking NPC — a configured {@link Villager} (no AI, invulnerable, silent, persistent)
-     * — and gives it a life: an {@link NpcIdentity} with a personality, a daily routine and a small
+     * Spawns a talking NPC (sprite, nameplate and hitbox) where it will work, and gives it a life: an {@link NpcIdentity} with a personality, a daily routine and a small
      * family, all recorded in the {@link #village}. Right-clicking it starts a typed conversation; the
-     * conversation layer builds the persona fresh from the village via {@link #identityIdFor}.
+     * conversation layer builds the persona fresh from the village via {@link #identityIdFor}. Its
+     * workplace is the spawn point; {@link #tickRoutines} walks it between work, home and the tavern.
      */
     public Interaction spawnTalker(Location location, String name, String role) {
         World world = location.getWorld();
@@ -119,13 +155,17 @@ public final class NpcManager {
             return null;
         }
         NpcIdentity identity = new NpcIdentity(UUID.randomUUID(), name, role, 38);
+        String workplace = "the " + role + "'s workplace";
         village.add(identity, "friendly, talkative and rooted in village life",
-                Routines.villager("home", "the " + role + "'s workplace"));
-        village.generateFamily(identity, name + "'s spouse", name + "'s child", "home");
+                Routines.villager(HOME_PLACE, workplace));
+        village.generateFamily(identity, name + "'s spouse", name + "'s child", HOME_PLACE);
 
-        Interaction hitbox = spawnFigure(location, cmdForRole(role), name, TALKER_TAG);
-        talkerIdentity.put(hitbox.getUniqueId(), identity.id());
-        return hitbox;
+        Figure figure = spawnFigure(location, cmdForRole(role), name, TALKER_TAG);
+        talkerIdentity.put(figure.hitbox().getUniqueId(), identity.id());
+        Point here = toPoint(location);
+        residents.put(identity.id(), new Resident(identity.id(), name, figure,
+                new Anchors(HOME_PLACE, workplace, here), here));
+        return figure.hitbox();
     }
 
     /**
@@ -136,7 +176,7 @@ public final class NpcManager {
         if (location.getWorld() == null) {
             return null;
         }
-        return spawnFigure(location, dev.minigame.rpg.visual.PackTextures.NPC_MERCHANT, name, SHOP_TAG);
+        return spawnFigure(location, dev.minigame.rpg.visual.PackTextures.NPC_MERCHANT, name, SHOP_TAG).hitbox();
     }
 
     /** True if {@code clicked} is a merchant's hitbox. */
@@ -144,14 +184,30 @@ public final class NpcManager {
         return clicked.getScoreboardTags().contains(SHOP_TAG);
     }
 
+    /** The three entities that make up a standing NPC. */
+    private record Figure(ItemDisplay body, TextDisplay plate, Interaction hitbox) {
+        boolean valid() {
+            return body.isValid() && plate.isValid() && hitbox.isValid();
+        }
+
+        /** Moves the whole figure; the display parts glide there over {@code ticks}. */
+        void moveTo(Location to, int ticks) {
+            body.setTeleportDuration(ticks);
+            plate.setTeleportDuration(ticks);
+            body.teleport(to);
+            plate.teleport(to);
+            hitbox.teleport(to);
+        }
+    }
+
     /**
      * The shared body of a standing NPC: a paper-carried custom-model sprite that always faces the
      * viewer (VERTICAL billboard, so the flat art never shows its edge), a floating nameplate, and an
-     * invisible {@link Interaction} hitbox tagged with {@code roleTag}, which is returned.
+     * invisible {@link Interaction} hitbox tagged with {@code roleTag}.
      */
-    private Interaction spawnFigure(Location location, int customModelData, String name, String roleTag) {
+    private Figure spawnFigure(Location location, int customModelData, String name, String roleTag) {
         World world = location.getWorld();
-        world.spawn(location, ItemDisplay.class, display -> {
+        ItemDisplay body = world.spawn(location, ItemDisplay.class, display -> {
             display.setItemStack(dev.minigame.rpg.visual.PackTextures.paper(customModelData));
             display.setBillboard(Display.Billboard.VERTICAL);
             display.setTransformation(new Transformation(
@@ -161,23 +217,24 @@ public final class NpcManager {
                     new AxisAngle4f(0f, 0f, 1f, 0f)));
             display.addScoreboardTag(NPC_TAG);
         });
-        world.spawn(location, org.bukkit.entity.TextDisplay.class, plate -> {
-            plate.text(net.kyori.adventure.text.Component.text(name));
-            plate.setBillboard(Display.Billboard.CENTER);
-            plate.setTransformation(new Transformation(
+        TextDisplay plate = world.spawn(location, TextDisplay.class, p -> {
+            p.text(Component.text(name));
+            p.setBillboard(Display.Billboard.CENTER);
+            p.setTransformation(new Transformation(
                     new Vector3f(0f, 2.2f, 0f),
                     new AxisAngle4f(0f, 0f, 1f, 0f),
                     new Vector3f(1f, 1f, 1f),
                     new AxisAngle4f(0f, 0f, 1f, 0f)));
-            plate.addScoreboardTag(NPC_TAG);
+            p.addScoreboardTag(NPC_TAG);
         });
-        return world.spawn(location, Interaction.class, h -> {
+        Interaction hitbox = world.spawn(location, Interaction.class, h -> {
             h.setInteractionWidth(1.0f);
             h.setInteractionHeight(2.0f);
             h.setResponsive(true);
             h.addScoreboardTag(NPC_TAG);
             h.addScoreboardTag(roleTag);
         });
+        return new Figure(body, plate, hitbox);
     }
 
     /** Maps an NPC role string to its resource-pack custom_model_data, defaulting to a villager. */
@@ -197,6 +254,100 @@ public final class NpcManager {
     /** The village the NPCs live in (identities, relationships, routines). */
     public Village village() {
         return village;
+    }
+
+    /**
+     * One walking step for every resident: work out where its routine wants it this hour, show what
+     * it is doing on its nameplate, and step it toward that place. NPCs someone is talking to hold
+     * still ({@code engaged}), as do NPCs whose next step lies in an unloaded chunk.
+     */
+    public void tickRoutines(java.util.function.Predicate<UUID> engaged) {
+        residents.values().removeIf(r -> !r.figure.valid());
+        for (Resident r : residents.values()) {
+            World world = r.figure.body().getWorld();
+            int hour = Routines.hourFromDaytimeTicks(world.getTime());
+            TimeBlock block = village.routine(r.identityId).activityAt(hour);
+            Point target = r.anchors.resolve(block.place(), tavernIn(world));
+            boolean arrived = Walker.arrived(r.at, target);
+            boolean busy = engaged.test(r.identityId);
+            setStatus(r, busy ? "chatting" : arrived ? block.activity().label() : "on the way");
+            if (arrived || busy) {
+                continue;
+            }
+            Point next = Walker.step(r.at, target, STRIDE);
+            if (!world.isChunkLoaded((int) Math.floor(next.x()) >> 4, (int) Math.floor(next.z()) >> 4)) {
+                continue;
+            }
+            double y = groundY(world, next);
+            r.at = new Point(next.x(), y, next.z());
+            r.figure.moveTo(new Location(world, next.x(), y, next.z()), ROUTINE_PERIOD);
+        }
+    }
+
+    private void setStatus(Resident r, String status) {
+        if (status.equals(r.shownStatus)) {
+            return;
+        }
+        r.shownStatus = status;
+        r.figure.plate().text(Component.text(r.name)
+                .append(Component.newline())
+                .append(Component.text(status, NamedTextColor.GRAY)));
+    }
+
+    /** Sets the home of the nearest resident within {@code radius} blocks; returns its name. */
+    public Optional<String> setHomeOfNearest(Location home, double radius) {
+        Resident nearest = null;
+        double best = radius * radius;
+        for (Resident r : residents.values()) {
+            Location loc = r.figure.body().getLocation();
+            if (loc.getWorld() != home.getWorld()) {
+                continue;
+            }
+            double d = loc.distanceSquared(home);
+            if (d <= best) {
+                best = d;
+                nearest = r;
+            }
+        }
+        if (nearest == null) {
+            return Optional.empty();
+        }
+        nearest.anchors.setHome(toPoint(home));
+        return Optional.of(nearest.name);
+    }
+
+    /** Sets the village tavern every resident gathers at in the evening. */
+    public void setTavern(Location tavern) {
+        this.tavern = tavern.clone();
+    }
+
+    private Optional<Point> tavernIn(World world) {
+        Location t = tavern;
+        return t != null && t.getWorld() == world ? Optional.of(toPoint(t)) : Optional.empty();
+    }
+
+    /**
+     * The standing height near {@code p}: the first spot within a few blocks of the interpolated
+     * height with a solid block underfoot and two passable blocks for the body. Keeps walkers on
+     * floors indoors (unlike the world's highest block, which would put them on the roof).
+     */
+    private static double groundY(World world, Point p) {
+        int x = (int) Math.floor(p.x());
+        int z = (int) Math.floor(p.z());
+        int base = (int) Math.floor(p.y());
+        for (int dy = 2; dy >= -4; dy--) {
+            int feet = base + dy;
+            if (world.getBlockAt(x, feet - 1, z).getType().isSolid()
+                    && world.getBlockAt(x, feet, z).isPassable()
+                    && world.getBlockAt(x, feet + 1, z).isPassable()) {
+                return feet;
+            }
+        }
+        return p.y();
+    }
+
+    private static Point toPoint(Location l) {
+        return new Point(l.getX(), l.getY(), l.getZ());
     }
 
     /** The identity id of a talking NPC, if {@code clicked} is one. */

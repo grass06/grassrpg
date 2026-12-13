@@ -40,11 +40,13 @@ public final class ConversationManager implements Listener {
 
     private static final class Session {
         final NpcPersona persona;
+        final UUID npcId;
         final ConversationHistory history;
         volatile long lastActivity;
 
-        Session(NpcPersona persona, int historyTurns) {
+        Session(NpcPersona persona, UUID npcId, int historyTurns) {
             this.persona = persona;
+            this.npcId = npcId;
             this.history = new ConversationHistory(historyTurns);
             this.lastActivity = System.currentTimeMillis();
         }
@@ -54,9 +56,24 @@ public final class ConversationManager implements Listener {
         return sessions.containsKey(playerId);
     }
 
+    /** True while any player is talking to the NPC with this identity id (so it stays put). */
+    public boolean isEngaged(UUID npcId) {
+        for (Session s : sessions.values()) {
+            if (npcId.equals(s.npcId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Begin a conversation between the player and the given NPC persona. */
     public void start(Player player, NpcPersona persona) {
-        sessions.put(player.getUniqueId(), new Session(persona, historyTurns));
+        start(player, persona, null);
+    }
+
+    /** Begin a conversation with a specific NPC, which holds still until it ends. */
+    public void start(Player player, NpcPersona persona, UUID npcId) {
+        sessions.put(player.getUniqueId(), new Session(persona, npcId, historyTurns));
         player.sendRichMessage("<gray><i>You strike up a conversation with <white>" + persona.name()
                 + "<gray>, the " + persona.role() + ". Just type to talk — say <white>bye<gray> to leave.");
     }

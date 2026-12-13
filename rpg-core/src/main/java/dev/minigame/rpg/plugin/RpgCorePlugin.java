@@ -71,6 +71,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private BukkitTask autosaveTask;
     private BukkitTask animationTask;
     private BukkitTask dummyTask;
+    private BukkitTask routineTask;
 
     @Override
     public void onEnable() {
@@ -150,6 +151,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 .runTaskTimerAsynchronously(this, this::saveState, AUTOSAVE_TICKS, AUTOSAVE_TICKS);
         animationTask = getServer().getScheduler()
                 .runTaskTimer(this, npcs::tickAnimations, ANIMATION_TICKS, ANIMATION_TICKS);
+        routineTask = getServer().getScheduler().runTaskTimer(this,
+                () -> npcs.tickRoutines(conversations::isEngaged), NpcManager.ROUTINE_PERIOD, NpcManager.ROUTINE_PERIOD);
         dummyTask = getServer().getScheduler()
                 .runTaskTimer(this, dummies::tick, dummies.tickPeriod(), dummies.tickPeriod());
         conversationTimeoutTask = getServer().getScheduler()
@@ -172,6 +175,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         if (dummyTask != null) {
             dummyTask.cancel();
+        }
+        if (routineTask != null) {
+            routineTask.cancel();
         }
         if (conversationTimeoutTask != null) {
             conversationTimeoutTask.cancel();
@@ -230,7 +236,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             event.setCancelled(true);
             Player player = event.getPlayer();
             if (!conversations.isTalking(player.getUniqueId())) {
-                conversations.start(player, buildPersona(identityId, player));
+                conversations.start(player, buildPersona(identityId, player), identityId);
             }
             return;
         }
