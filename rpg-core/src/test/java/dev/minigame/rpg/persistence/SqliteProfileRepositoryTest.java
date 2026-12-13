@@ -26,6 +26,7 @@ class SqliteProfileRepositoryTest {
         p.purse().deposit(Money.of(1, 2, 3, 4));
         p.skills().addXp("baking", 250, curve);
         p.skills().addXp("mining", 10, curve);
+        p.setJobId("baker");
         repo.save(p);
         repo.close();
 
@@ -33,6 +34,7 @@ class SqliteProfileRepositoryTest {
         SqliteProfileRepository reopened = new SqliteProfileRepository(db);
         PlayerProfile loaded = reopened.find(id).orElseThrow();
         assertEquals("Ada", loaded.lastKnownName());
+        assertEquals("baker", loaded.jobId());
         assertEquals(Money.of(1, 2, 3, 4), loaded.purse().balance());
         assertEquals(250L, loaded.skills().get("baking").totalXp());
         assertEquals(10L, loaded.skills().get("mining").totalXp());

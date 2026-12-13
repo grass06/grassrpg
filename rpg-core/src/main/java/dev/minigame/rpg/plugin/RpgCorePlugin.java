@@ -1,5 +1,6 @@
 package dev.minigame.rpg.plugin;
 
+import dev.minigame.rpg.npc.NpcManager;
 import dev.minigame.rpg.profile.ProfileRepository;
 import dev.minigame.rpg.profile.ProfileService;
 import dev.minigame.rpg.persistence.SqliteProfileRepository;
@@ -9,8 +10,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -26,10 +29,14 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
 
     private static final long AUTOSAVE_TICKS = 20L * 60L * 5L; // every 5 minutes
 
+    private static final long ANIMATION_TICKS = 10L; // must match NpcManager's keyframe period
+
     private final XpCurve xpCurve = new StandardXpCurve();
     private ProfileRepository repository;
     private ProfileService profiles;
+    private NpcManager npcs;
     private BukkitTask autosaveTask;
+    private BukkitTask animationTask;
 
     @Override
     public void onEnable() {
@@ -47,6 +54,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             return;
         }
         profiles = new ProfileService(repository);
+        npcs = new NpcManager(profiles, xpCurve);
+        // Remove any NPC entities left behind by a previous run.
+        npcs.despawnAll(getServer().getWorlds());
 
         getServer().getPluginManager().registerEvents(this, this);
         // In case of a /reload with players already online.
@@ -54,7 +64,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             profiles.load(p.getUniqueId(), p.getName());
         }
 
-        RpgCommand command = new RpgCommand(this, profiles, xpCurve);
+        RpgCommand command = new RpgCommand(this, profiles, npcs, xpCurve);
         var rpg = getCommand("rpg");
         if (rpg != null) {
             rpg.setExecutor(command);
@@ -63,6 +73,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
 
         autosaveTask = getServer().getScheduler()
                 .runTaskTimerAsynchronously(this, profiles::saveAll, AUTOSAVE_TICKS, AUTOSAVE_TICKS);
+        animationTask = getServer().getScheduler()
+                .runTaskTimer(this, npcs::tickAnimations, ANIMATION_TICKS, ANIMATION_TICKS);
 
         getLogger().info("GrassRPG core enabled.");
     }
@@ -72,11 +84,27 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         if (autosaveTask != null) {
             autosaveTask.cancel();
         }
+        if (animationTask != null) {
+            animationTask.cancel();
+        }
+        if (npcs != null) {
+            npcs.despawnAll(getServer().getWorlds());
+        }
         if (profiles != null) {
             profiles.saveAll();
         }
         if (repository != null) {
             repository.close();
+        }
+    }
+
+    @EventHandler
+    public void onInteractEntity(PlayerInteractEntityEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) {
+            return; // ignore the off-hand half of the interaction
+        }
+        if (npcs.handleRightClick(event.getPlayer(), event.getRightClicked())) {
+            event.setCancelled(true);
         }
     }
 

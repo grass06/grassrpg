@@ -17,19 +17,22 @@ public final class PlayerProfile {
     private final UUID playerId;
     private final Instant createdAt;
     private volatile String lastKnownName;
+    private volatile String jobId; // null = no job chosen yet
     private final Purse purse;
     private final SkillSet skills;
 
-    /** A brand-new profile with an empty purse and no skills. */
+    /** A brand-new profile with an empty purse, no skills and no job. */
     public PlayerProfile(UUID playerId, String lastKnownName) {
-        this(playerId, lastKnownName, Instant.now(), new Purse(), new SkillSet());
+        this(playerId, lastKnownName, Instant.now(), null, new Purse(), new SkillSet());
     }
 
     /** Rehydrates an existing profile from storage. */
-    public PlayerProfile(UUID playerId, String lastKnownName, Instant createdAt, Purse purse, SkillSet skills) {
+    public PlayerProfile(UUID playerId, String lastKnownName, Instant createdAt, String jobId,
+                         Purse purse, SkillSet skills) {
         this.playerId = Objects.requireNonNull(playerId, "playerId");
         this.lastKnownName = lastKnownName;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
+        this.jobId = jobId;
         this.purse = Objects.requireNonNull(purse, "purse");
         this.skills = Objects.requireNonNull(skills, "skills");
     }
@@ -48,6 +51,15 @@ public final class PlayerProfile {
 
     public void setLastKnownName(String name) {
         this.lastKnownName = name;
+    }
+
+    /** The player's current job id, or null if they haven't taken one. */
+    public String jobId() {
+        return jobId;
+    }
+
+    public void setJobId(String jobId) {
+        this.jobId = jobId;
     }
 
     public Purse purse() {

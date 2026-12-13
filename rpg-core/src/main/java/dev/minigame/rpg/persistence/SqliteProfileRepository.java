@@ -51,7 +51,8 @@ public final class SqliteProfileRepository implements ProfileRepository {
                         player_id   TEXT PRIMARY KEY,
                         name        TEXT,
                         created_at  INTEGER NOT NULL,
-                        copper      INTEGER NOT NULL
+                        copper      INTEGER NOT NULL,
+                        job         TEXT
                     )""");
             st.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS skills (
@@ -68,10 +69,11 @@ public final class SqliteProfileRepository implements ProfileRepository {
         try {
             String id = playerId.toString();
             String name;
+            String job;
             Instant createdAt;
             long copper;
             try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT name, created_at, copper FROM profiles WHERE player_id = ?")) {
+                    "SELECT name, created_at, copper, job FROM profiles WHERE player_id = ?")) {
                 ps.setString(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
@@ -80,6 +82,7 @@ public final class SqliteProfileRepository implements ProfileRepository {
                     name = rs.getString("name");
                     createdAt = Instant.ofEpochMilli(rs.getLong("created_at"));
                     copper = rs.getLong("copper");
+                    job = rs.getString("job");
                 }
             }
             Map<String, SkillProgress> skills = new HashMap<>();
@@ -93,7 +96,7 @@ public final class SqliteProfileRepository implements ProfileRepository {
                 }
             }
             return Optional.of(new PlayerProfile(
-                    playerId, name, createdAt, new Purse(Money.ofCopper(copper)), new SkillSet(skills)));
+                    playerId, name, createdAt, job, new Purse(Money.ofCopper(copper)), new SkillSet(skills)));
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to load profile " + playerId, e);
         }
@@ -105,12 +108,14 @@ public final class SqliteProfileRepository implements ProfileRepository {
             connection.setAutoCommit(false);
             String id = profile.playerId().toString();
             try (PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO profiles (player_id, name, created_at, copper) VALUES (?, ?, ?, ?)
-                    ON CONFLICT(player_id) DO UPDATE SET name = excluded.name, copper = excluded.copper""")) {
+                    INSERT INTO profiles (player_id, name, created_at, copper, job) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(player_id) DO UPDATE SET
+                        name = excluded.name, copper = excluded.copper, job = excluded.job""")) {
                 ps.setString(1, id);
                 ps.setString(2, profile.lastKnownName());
                 ps.setLong(3, profile.createdAt().toEpochMilli());
                 ps.setLong(4, profile.purse().balance().copper());
+                ps.setString(5, profile.jobId());
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = connection.prepareStatement("""
