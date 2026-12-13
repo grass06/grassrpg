@@ -3,6 +3,11 @@ package dev.minigame.rpg.plugin;
 import dev.minigame.rpg.economy.InsufficientFundsException;
 import dev.minigame.rpg.economy.Money;
 import dev.minigame.rpg.combat.DummyManager;
+import dev.minigame.rpg.craft.CraftResult;
+import dev.minigame.rpg.craft.CraftingResolver;
+import dev.minigame.rpg.craft.Ingredient;
+import dev.minigame.rpg.craft.Recipe;
+import dev.minigame.rpg.craft.Recipes;
 import dev.minigame.rpg.job.Baker;
 import dev.minigame.rpg.job.Job;
 import dev.minigame.rpg.job.Jobs;
@@ -20,12 +25,14 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.Plugin;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 
 /**
  * The {@code /rpg} command — the spine's in-game window onto profiles, currency and skills:
@@ -44,6 +51,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     private final NpcManager npcs;
     private final DummyManager dummies;
     private final XpCurve curve;
+    private final Random rng = new Random();
 
     public RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, DummyManager dummies, XpCurve curve) {
         this.plugin = plugin;
@@ -62,6 +70,8 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             case "skills", "skill" -> skills(sender);
             case "job", "jobs" -> job(sender, args);
             case "bake" -> bake(sender);
+            case "craft" -> craft(sender, args);
+            case "recipes" -> recipes(sender);
             case "npc" -> npc(sender, args);
             case "dummy" -> dummy(sender, args);
             case "give" -> give(sender, args);
@@ -212,6 +222,86 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
         }
     }
 
+    private void recipes(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendRichMessage("<red>Only players have recipes.");
+            return;
+        }
+        PlayerProfile profile = profileOf(player);
+        Job job = Jobs.byId(profile.jobId()).orElse(null);
+        Iterable<Recipe> list = job != null ? Recipes.forSkill(job.skillId()) : Recipes.all();
+        sender.sendRichMessage("<gold>Recipes" + (job != null ? " for " + job.displayName() : " (all)") + ":");
+        boolean any = false;
+        for (Recipe r : list) {
+            any = true;
+            sender.sendRichMessage("<gray> • <white>" + r.id() + " <dark_gray>(req " + r.skillId() + " "
+                    + r.requiredLevel() + ") → " + r.baseOutput() + "x " + shortItem(r.outputItemId()));
+        }
+        if (!any) {
+            sender.sendRichMessage("<gray> Take a production job first: <white>/rpg job join <id>");
+        }
+    }
+
+    private void craft(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendRichMessage("<red>Only players can craft.");
+            return;
+        }
+        PlayerProfile profile = profileOf(player);
+        if (args.length < 2) {
+            recipes(sender);
+            return;
+        }
+        Recipe recipe = Recipes.byId(args[1]).orElse(null);
+        if (recipe == null) {
+            sender.sendRichMessage("<red>No recipe called <white>" + args[1] + "<red>. Try /rpg recipes.");
+            return;
+        }
+        Job job = Jobs.byId(profile.jobId()).orElse(null);
+        if (job == null || !job.skillId().equals(recipe.skillId())) {
+            sender.sendRichMessage("<red>Wrong job — this recipe trains <white>" + recipe.skillId()
+                    + "<red>. Join the matching job with <white>/rpg job join</white>.");
+            return;
+        }
+        int level = profile.skills().get(recipe.skillId()).level(curve);
+        if (!CraftingResolver.canCraft(recipe, level)) {
+            sender.sendRichMessage("<red>Requires <white>" + recipe.skillId() + " level " + recipe.requiredLevel()
+                    + "<red> — you're " + level + ".");
+            return;
+        }
+        PlayerInventory inv = player.getInventory();
+        for (Ingredient ing : recipe.inputs()) {
+            Material m = Material.matchMaterial(ing.itemId());
+            if (m == null) {
+                sender.sendRichMessage("<red>Recipe is misconfigured (unknown item " + ing.itemId() + ").");
+                return;
+            }
+            if (!inv.containsAtLeast(new ItemStack(m), ing.amount())) {
+                sender.sendRichMessage("<red>You need <white>" + ing.amount() + "x " + shortItem(ing.itemId()) + "<red>.");
+                return;
+            }
+        }
+        for (Ingredient ing : recipe.inputs()) {
+            inv.removeItem(new ItemStack(Material.matchMaterial(ing.itemId()), ing.amount()));
+        }
+        CraftResult result = CraftingResolver.resolve(recipe, level, rng);
+        Material out = Material.matchMaterial(result.outputItemId());
+        if (out != null) {
+            inv.addItem(new ItemStack(out, result.amount()));
+        }
+        LevelUp up = profile.skills().addXp(recipe.skillId(), result.xp(), curve);
+        sender.sendRichMessage("<green>Crafted <white>" + result.amount() + "x " + shortItem(result.outputItemId())
+                + "<green> (quality " + result.quality() + "/5, +" + result.xp() + " xp).");
+        if (up.leveledUp()) {
+            sender.sendRichMessage("<gold>" + recipe.skillId() + " leveled up to <yellow>" + up.toLevel() + "<gold>!");
+        }
+    }
+
+    private static String shortItem(String itemId) {
+        int colon = itemId.indexOf(':');
+        return colon >= 0 ? itemId.substring(colon + 1) : itemId;
+    }
+
     private void npc(CommandSender sender, String[] args) {
         if (!sender.hasPermission("rpg.admin")) {
             sender.sendRichMessage("<red>You don't have permission.");
@@ -297,7 +387,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     }
 
     private void help(CommandSender sender) {
-        sender.sendRichMessage("<gold>GrassRPG <gray>— <white>/rpg balance<gray>, <white>pay <player> <amount><gray>, <white>skills<gray>, <white>job<gray>, <white>bake");
+        sender.sendRichMessage("<gold>GrassRPG <gray>— <white>balance<gray>, <white>pay<gray>, <white>skills<gray>, <white>job<gray>, <white>recipes<gray>, <white>craft <id><gray>, <white>bake");
         if (sender.hasPermission("rpg.admin")) {
             sender.sendRichMessage("<dark_gray>admin: /rpg give <amount>, /rpg addxp <skill> <amount>, /rpg npc spawn, /rpg dummy spawn");
         }
@@ -332,7 +422,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> subs = new ArrayList<>(List.of("balance", "pay", "skills", "job", "bake"));
+            List<String> subs = new ArrayList<>(List.of("balance", "pay", "skills", "job", "recipes", "craft", "bake"));
             if (sender.hasPermission("rpg.admin")) {
                 subs.add("give");
                 subs.add("addxp");
@@ -359,6 +449,11 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
         if (args.length == 2 && (args[0].equalsIgnoreCase("npc") || args[0].equalsIgnoreCase("dummy"))
                 && sender.hasPermission("rpg.admin")) {
             return prefix(new ArrayList<>(List.of("spawn")), args[1]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("craft")) {
+            List<String> ids = new ArrayList<>();
+            Recipes.all().forEach(r -> ids.add(r.id()));
+            return prefix(ids, args[1]);
         }
         return List.of();
     }

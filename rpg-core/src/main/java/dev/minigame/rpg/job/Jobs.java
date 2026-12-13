@@ -13,11 +13,15 @@ import java.util.Optional;
 public final class Jobs {
 
     public static final Job BAKER = new Job("baker", "Baker", "baking", true);
+    public static final Job COOK = new Job("cook", "Cook", "cooking", true);
+    public static final Job BLACKSMITH = new Job("blacksmith", "Blacksmith", "smithing", true);
 
     private static final Map<String, Job> BY_ID = new LinkedHashMap<>();
 
     static {
         register(BAKER);
+        register(COOK);
+        register(BLACKSMITH);
     }
 
     private Jobs() {
