@@ -1,0 +1,266 @@
+{
+  "textures": {
+    "particle": "grassrpg:item/hat/linen",
+    "linen": "grassrpg:item/hat/linen",
+    "linen_shadow": "grassrpg:item/hat/linen_shadow"
+  },
+  "elements": [
+    {
+      "from": [
+        1.0,
+        12.8,
+        1.0
+      ],
+      "to": [
+        15.0,
+        15.6,
+        15.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            14.0,
+            2.8
+          ],
+          "texture": "#linen_shadow"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            14.0,
+            2.8
+          ],
+          "texture": "#linen_shadow"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            14.0,
+            2.8
+          ],
+          "texture": "#linen_shadow"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            14.0,
+            2.8
+          ],
+          "texture": "#linen_shadow"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            14.0,
+            14.0
+          ],
+          "texture": "#linen_shadow"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            14.0,
+            14.0
+          ],
+          "texture": "#linen_shadow"
+        }
+      }
+    },
+    {
+      "from": [
+        2.0,
+        15.6,
+        2.0
+      ],
+      "to": [
+        14.0,
+        18.4,
+        14.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            12.0,
+            2.8
+          ],
+          "texture": "#linen"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            12.0,
+            2.8
+          ],
+          "texture": "#linen"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            12.0,
+            2.8
+          ],
+          "texture": "#linen"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            12.0,
+            2.8
+          ],
+          "texture": "#linen"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            12.0,
+            12.0
+          ],
+          "texture": "#linen"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            12.0,
+            12.0
+          ],
+          "texture": "#linen"
+        }
+      }
+    },
+    {
+      "from": [
+        1.4,
+        18.4,
+        1.4
+      ],
+      "to": [
+        14.6,
+        20.4,
+        14.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            13.2,
+            2.0
+          ],
+          "texture": "#linen"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            13.2,
+            2.0
+          ],
+          "texture": "#linen"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            13.2,
+            2.0
+          ],
+          "texture": "#linen"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            13.2,
+            2.0
+          ],
+          "texture": "#linen"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            13.2,
+            13.2
+          ],
+          "texture": "#linen"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            13.2,
+            13.2
+          ],
+          "texture": "#linen"
+        }
+      }
+    }
+  ],
+  "display": {
+    "head": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        -2,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    }
+  }
+}

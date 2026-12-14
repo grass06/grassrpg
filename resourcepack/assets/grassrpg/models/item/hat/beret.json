@@ -1,0 +1,266 @@
+{
+  "textures": {
+    "particle": "grassrpg:item/hat/band_dark",
+    "band_dark": "grassrpg:item/hat/band_dark",
+    "beret": "grassrpg:item/hat/beret"
+  },
+  "elements": [
+    {
+      "from": [
+        1.2,
+        13.8,
+        1.2
+      ],
+      "to": [
+        14.8,
+        15.2,
+        14.8
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            13.6,
+            1.4
+          ],
+          "texture": "#beret"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            13.6,
+            1.4
+          ],
+          "texture": "#beret"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            13.6,
+            1.4
+          ],
+          "texture": "#beret"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            13.6,
+            1.4
+          ],
+          "texture": "#beret"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            13.6,
+            13.6
+          ],
+          "texture": "#beret"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            13.6,
+            13.6
+          ],
+          "texture": "#beret"
+        }
+      }
+    },
+    {
+      "from": [
+        0.4,
+        15.2,
+        0.8
+      ],
+      "to": [
+        15.6,
+        16.6,
+        15.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            15.2,
+            1.4
+          ],
+          "texture": "#beret"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            15.2,
+            1.4
+          ],
+          "texture": "#beret"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            14.8,
+            1.4
+          ],
+          "texture": "#beret"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            14.8,
+            1.4
+          ],
+          "texture": "#beret"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            15.2,
+            14.8
+          ],
+          "texture": "#beret"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            15.2,
+            14.8
+          ],
+          "texture": "#beret"
+        }
+      }
+    },
+    {
+      "from": [
+        7.5,
+        16.6,
+        7.5
+      ],
+      "to": [
+        8.5,
+        17.4,
+        8.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#band_dark"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#band_dark"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#band_dark"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#band_dark"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#band_dark"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "texture": "#band_dark"
+        }
+      }
+    }
+  ],
+  "display": {
+    "head": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        -2,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    }
+  }
+}

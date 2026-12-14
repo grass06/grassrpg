@@ -226,6 +226,13 @@ public final class NpcManager {
         if (off != null) {
             gear.setItemInOffHand(new ItemStack(off));
         }
+        if (look.hat() != null) {
+            // A plain carrier item wearing the pack's 3D hat model; anything in the head slot is
+            // drawn on the head, and the model's own geometry sets its size and shape.
+            ItemStack hat = new ItemStack(Material.PAPER);
+            hat.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL, Key.key(look.hat()));
+            gear.setHelmet(hat);
+        }
     }
 
     /** The village the NPCs live in (identities, relationships, routines). */

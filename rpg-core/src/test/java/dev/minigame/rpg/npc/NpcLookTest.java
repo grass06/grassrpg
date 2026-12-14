@@ -72,6 +72,39 @@ class NpcLookTest {
     }
 
     @Test
+    void hatsPointAtPackItemModels() {
+        assertEquals("grassrpg:hat/toque_tall", NpcLook.of("baker", "Bob").hat());
+        assertEquals("grassrpg:hat/crown", NpcLook.of("king", "Bob").hat());
+        assertEquals("grassrpg:hat/kettle_helm", NpcLook.of("guard", "Bob").hat());
+        assertNull(NpcLook.of("blacksmith", "Bob").hat(), "the smith works bare-headed");
+    }
+
+    @Test
+    void everyHatIsListed() {
+        Set<String> hats = new HashSet<>(NpcLook.allHats());
+        for (NpcLook.Outfit outfit : NpcLook.Outfit.values()) {
+            for (String name : new String[] {"Bob", "Ada", "Tom", "Mira", "Jon", "Edda", "Pell", "Rook"}) {
+                String hat = NpcLook.of(outfit.name(), name).hat();
+                if (hat != null) {
+                    assertTrue(hats.contains(hat.substring(hat.indexOf(':') + 1)), hat);
+                }
+            }
+        }
+    }
+
+    @Test
+    void theResourcePackShipsEverySkinAndHat() {
+        java.nio.file.Path assets = java.nio.file.Path.of("..", "resourcepack", "assets", "grassrpg");
+        for (String skin : NpcLook.allSkinFiles()) {
+            assertTrue(java.nio.file.Files.exists(assets.resolve("textures/" + skin + ".png")), skin);
+        }
+        for (String hat : NpcLook.allHats()) {
+            assertTrue(java.nio.file.Files.exists(assets.resolve("items/" + hat + ".json")), hat);
+            assertTrue(java.nio.file.Files.exists(assets.resolve("models/item/" + hat + ".json")), hat);
+        }
+    }
+
+    @Test
     void everyOutfitSkinFileIsListed() {
         Set<String> files = new HashSet<>(NpcLook.allSkinFiles());
         for (NpcLook.Outfit outfit : NpcLook.Outfit.values()) {

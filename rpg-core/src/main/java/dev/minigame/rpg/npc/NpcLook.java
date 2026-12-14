@@ -18,31 +18,39 @@ import java.util.Locale;
  * @param slim     use the 3-pixel-arm model
  * @param mainHand material held in the main hand, or null
  * @param offHand  material held in the off hand, or null
+ * @param hat      item model worn on the head ({@code grassrpg:hat/...}), or null for none. Hats are
+ *                 real 3D models (tools/gen_npc_props.py), so they can rise above and stick out past
+ *                 the head the way a painted skin can't.
  */
-public record NpcLook(String skin, boolean slim, String mainHand, String offHand) {
+public record NpcLook(String skin, boolean slim, String mainHand, String offHand, String hat) {
 
     /** Skin tones every outfit is drawn in. */
     public static final int TONES = 3;
     private static final String NAMESPACE = "grassrpg";
     private static final String FOLDER = "entity/npc/";
+    private static final String HAT_FOLDER = "hat/";
+    /** Worn by some villager men (by name), so a crowd isn't uniform. */
+    private static final String STRAW_HAT = "straw_hat";
 
     public enum Outfit {
-        VILLAGER(null, null),
-        BAKER("BREAD", null),
-        COOK("BOWL", null),
-        BLACKSMITH("MACE", null),
-        MERCHANT("BOOK", null),
-        GUARD("IRON_SWORD", "SHIELD"),
-        KING("BLAZE_ROD", null),
-        CARPENTER("IRON_AXE", null),
-        TAILOR("SHEARS", null);
+        VILLAGER(null, null, null),
+        BAKER("BREAD", null, "toque_tall"),
+        COOK("BOWL", null, "toque_short"),
+        BLACKSMITH("MACE", null, null),
+        MERCHANT("BOOK", null, "felt_hat"),
+        GUARD("IRON_SWORD", "SHIELD", "kettle_helm"),
+        KING("BLAZE_ROD", null, "crown"),
+        CARPENTER("IRON_AXE", null, "flat_cap"),
+        TAILOR("SHEARS", null, "beret");
 
         final String mainHand;
         final String offHand;
+        final String hat;
 
-        Outfit(String mainHand, String offHand) {
+        Outfit(String mainHand, String offHand, String hat) {
             this.mainHand = mainHand;
             this.offHand = offHand;
+            this.hat = hat;
         }
     }
 
@@ -69,14 +77,31 @@ public record NpcLook(String skin, boolean slim, String mainHand, String offHand
         int tone = Math.floorMod(h, TONES);
         String file;
         boolean slim = false;
+        String hat = outfit.hat;
         if (outfit == Outfit.VILLAGER) {
             boolean woman = ((h >>> 8) & 1) == 1;
             slim = woman;
             file = (woman ? "villager_woman_" : "villager_man_") + tone;
+            if (!woman && ((h >>> 12) & 1) == 1) {
+                hat = STRAW_HAT;
+            }
         } else {
             file = outfit.name().toLowerCase(Locale.ROOT) + "_" + tone;
         }
-        return new NpcLook(NAMESPACE + ":" + FOLDER + file, slim, outfit.mainHand, outfit.offHand);
+        return new NpcLook(NAMESPACE + ":" + FOLDER + file, slim, outfit.mainHand, outfit.offHand,
+                hat == null ? null : NAMESPACE + ":" + HAT_FOLDER + hat);
+    }
+
+    /** Every hat model path (under the pack's {@code items/} folder) the looks can ask for. */
+    public static List<String> allHats() {
+        List<String> hats = new ArrayList<>();
+        for (Outfit outfit : Outfit.values()) {
+            if (outfit.hat != null) {
+                hats.add(HAT_FOLDER + outfit.hat);
+            }
+        }
+        hats.add(HAT_FOLDER + STRAW_HAT);
+        return hats;
     }
 
     /** Every skin texture path (relative to the pack's textures folder) the looks can ask for. */
