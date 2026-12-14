@@ -46,7 +46,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
 
     private static final long AUTOSAVE_TICKS = 20L * 60L * 5L; // every 5 minutes
 
-    private static final long ANIMATION_TICKS = 10L; // must match NpcManager's keyframe period
+    private static final long ANIMATION_TICKS = 1L; // NPC walking and gaze run every tick
 
     private final XpCurve xpCurve = new StandardXpCurve();
     private ProfileRepository repository;
@@ -151,7 +151,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         autosaveTask = getServer().getScheduler()
                 .runTaskTimerAsynchronously(this, this::saveState, AUTOSAVE_TICKS, AUTOSAVE_TICKS);
         animationTask = getServer().getScheduler()
-                .runTaskTimer(this, npcs::tickAnimations, ANIMATION_TICKS, ANIMATION_TICKS);
+                .runTaskTimer(this, npcs::tickMotion, ANIMATION_TICKS, ANIMATION_TICKS);
         routineTask = getServer().getScheduler().runTaskTimer(this,
                 () -> npcs.tickRoutines(conversations::isEngaged), NpcManager.ROUTINE_PERIOD, NpcManager.ROUTINE_PERIOD);
         dummyTask = getServer().getScheduler()

@@ -17,18 +17,17 @@ import dev.minigame.rpg.skill.XpCurve;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.entity.Display;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import io.papermc.paper.entity.LookAnchor;
+import net.kyori.adventure.key.Key;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.Interaction;
-import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
-import org.bukkit.entity.TextDisplay;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.util.Transformation;
-import org.joml.AxisAngle4f;
-import org.joml.Vector3f;
+import org.bukkit.profile.PlayerTextures;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,10 +37,11 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Spawns and drives the RPG's display-entity NPCs. This is a slice of the full animation engine
- * (project 2): it proves the path — a visible {@link ItemDisplay} rig driven by a per-tick
- * procedural idle (a slow yaw spin plus a gentle vertical bob), with an invisible {@link Interaction}
- * entity as the clickable hitbox. The baker NPC bakes for whoever right-clicks it.
+ * Spawns and drives the RPG's NPCs. Each NPC is a {@link Mannequin}: a full player-model body
+ * wearing an original skin from the resource pack (chosen by {@link NpcLook} from its role and
+ * name), holding its trade's tool, with its name and what it's doing shown above its head. Residents
+ * walk their daily routine a few centimetres a tick, so the client plays a real walk cycle, and NPCs
+ * standing still turn to look at players who come close.
  *
  * <p>NPCs are not persisted yet; they are spawned on demand and cleaned up on disable. Everything is
  * tagged with {@link #NPC_TAG} so orphans from a previous run can be swept on startup.
@@ -60,10 +60,14 @@ public final class NpcManager {
 
     /** The routine place name every villager's home goes by. */
     private static final String HOME_PLACE = "home";
-    /** Run {@link #tickRoutines} this often (ticks); each run is one walking step. */
+    /** Run {@link #tickRoutines} this often (ticks); each run re-plans where everyone is headed. */
     public static final int ROUTINE_PERIOD = 20;
-    /** Blocks walked per step: a relaxed ~3 blocks a second. */
-    private static final double STRIDE = 3.0;
+    /** Blocks walked per tick by {@link #tickMotion}: an unhurried ~2.4 blocks a second. */
+    private static final double WALK_SPEED = 0.12;
+    /** NPCs standing still look at players within this many blocks. */
+    private static final double LOOK_RADIUS = 6.0;
+    /** How often (ticks) standing NPCs re-aim their gaze. */
+    private static final int LOOK_PERIOD = 4;
 
     /** A talking NPC that walks its routine, keyed by identity id. */
     private static final class Resident {
@@ -72,6 +76,8 @@ public final class NpcManager {
         final Figure figure;
         final Anchors anchors;
         Point at;
+        /** Where the routine wants it right now, or null when it has arrived or is busy. */
+        Point walkTo;
         String shownStatus = "";
 
         Resident(UUID identityId, String name, Figure figure, Anchors anchors, Point at) {
@@ -89,8 +95,8 @@ public final class NpcManager {
     private final ProfileService profiles;
     private final XpCurve curve;
 
-    /** The visible rigs we animate each tick. */
-    private final List<Display> rigs = new ArrayList<>();
+    /** Every NPC body we spawned (residents, merchants, the baker), for the idle look-at. */
+    private final List<Mannequin> bodies = new ArrayList<>();
     private int tick;
 
     public NpcManager(ProfileService profiles, XpCurve curve) {
@@ -99,7 +105,7 @@ public final class NpcManager {
     }
 
     /**
-     * Removes every GrassRPG NPC entity (rigs and hitboxes) across the given worlds, matched by tag.
+     * Removes every GrassRPG NPC entity across the given worlds, matched by tag.
      * Used both on startup (to sweep orphans from a previous run) and on disable (to clean up ours).
      */
     public void despawnAll(Iterable<World> worlds) {
@@ -110,46 +116,26 @@ public final class NpcManager {
                 }
             }
         }
-        rigs.clear();
+        bodies.clear();
         talkerIdentity.clear();
         residents.clear();
     }
 
-    /** Spawns a baker NPC at the given location (facing the location's yaw). */
+    /** Spawns the baker NPC, who bakes for any baker who right-clicks it. */
     public void spawnBaker(Location location) {
-        World world = location.getWorld();
-        if (world == null) {
+        if (location.getWorld() == null) {
             return;
         }
-        ItemDisplay rig = world.spawn(location, ItemDisplay.class, display -> {
-            // Custom look from the resource pack (falls back to a plain paper item until the pack loads).
-            display.setItemStack(dev.minigame.rpg.visual.PackTextures.paper(
-                    dev.minigame.rpg.visual.PackTextures.NPC_BAKER));
-            display.setBillboard(Display.Billboard.FIXED);
-            display.setInterpolationDelay(0);
-            display.setInterpolationDuration(ANIMATION_PERIOD);
-            display.addScoreboardTag(NPC_TAG);
-            display.setTransformation(idleTransform(0));
-        });
-
-        world.spawn(location, Interaction.class, hitbox -> {
-            hitbox.setInteractionWidth(1.0f);
-            hitbox.setInteractionHeight(2.0f);
-            hitbox.setResponsive(true);
-            hitbox.addScoreboardTag(NPC_TAG);
-            hitbox.addScoreboardTag(BAKER_TAG);
-        });
-
-        rigs.add(rig);
+        spawnFigure(location, NpcLook.of("baker", "Baker"), "Baker", "bakes for bakers", BAKER_TAG);
     }
 
     /**
-     * Spawns a talking NPC (sprite, nameplate and hitbox) where it will work, and gives it a life: an {@link NpcIdentity} with a personality, a daily routine and a small
+     * Spawns a talking NPC where it will work, and gives it a life: an {@link NpcIdentity} with a personality, a daily routine and a small
      * family, all recorded in the {@link #village}. Right-clicking it starts a typed conversation; the
      * conversation layer builds the persona fresh from the village via {@link #identityIdFor}. Its
      * workplace is the spawn point; {@link #tickRoutines} walks it between work, home and the tavern.
      */
-    public Interaction spawnTalker(Location location, String name, String role) {
+    public Entity spawnTalker(Location location, String name, String role) {
         World world = location.getWorld();
         if (world == null) {
             return null;
@@ -160,95 +146,86 @@ public final class NpcManager {
                 Routines.villager(HOME_PLACE, workplace));
         village.generateFamily(identity, name + "'s spouse", name + "'s child", HOME_PLACE);
 
-        Figure figure = spawnFigure(location, cmdForRole(role), name, TALKER_TAG);
-        talkerIdentity.put(figure.hitbox().getUniqueId(), identity.id());
+        Figure figure = spawnFigure(location, NpcLook.of(role, name), name, role, TALKER_TAG);
+        talkerIdentity.put(figure.body().getUniqueId(), identity.id());
         Point here = toPoint(location);
         residents.put(identity.id(), new Resident(identity.id(), name, figure,
                 new Anchors(HOME_PLACE, workplace, here), here));
-        return figure.hitbox();
+        return figure.body();
     }
 
     /**
      * Spawns a merchant: a shopkeeper figure whose right-click opens the market screen. Merchants
      * don't hold conversations — they're the town's trading post.
      */
-    public Interaction spawnMerchant(Location location, String name) {
+    public Entity spawnMerchant(Location location, String name) {
         if (location.getWorld() == null) {
             return null;
         }
-        return spawnFigure(location, dev.minigame.rpg.visual.PackTextures.NPC_MERCHANT, name, SHOP_TAG).hitbox();
+        return spawnFigure(location, NpcLook.of("merchant", name), name, "merchant", SHOP_TAG).body();
     }
 
-    /** True if {@code clicked} is a merchant's hitbox. */
+    /** True if {@code clicked} is a merchant. */
     public boolean isMerchant(Entity clicked) {
         return clicked.getScoreboardTags().contains(SHOP_TAG);
     }
 
-    /** The three entities that make up a standing NPC. */
-    private record Figure(ItemDisplay body, TextDisplay plate, Interaction hitbox) {
+    /** A standing NPC's body. */
+    private record Figure(Mannequin body) {
         boolean valid() {
-            return body.isValid() && plate.isValid() && hitbox.isValid();
-        }
-
-        /** Moves the whole figure; the display parts glide there over {@code ticks}. */
-        void moveTo(Location to, int ticks) {
-            body.setTeleportDuration(ticks);
-            plate.setTeleportDuration(ticks);
-            body.teleport(to);
-            plate.teleport(to);
-            hitbox.teleport(to);
+            return body.isValid();
         }
     }
 
     /**
-     * The shared body of a standing NPC: a paper-carried custom-model sprite that always faces the
-     * viewer (VERTICAL billboard, so the flat art never shows its edge), a floating nameplate, and an
-     * invisible {@link Interaction} hitbox tagged with {@code roleTag}.
+     * Spawns an NPC body: a mannequin wearing {@code look}'s pack skin and tools, named, with a
+     * status line under the name, unhurt by anything and impossible to shove around. It carries
+     * {@code roleTag} so clicks can be routed.
      */
-    private Figure spawnFigure(Location location, int customModelData, String name, String roleTag) {
-        World world = location.getWorld();
-        ItemDisplay body = world.spawn(location, ItemDisplay.class, display -> {
-            display.setItemStack(dev.minigame.rpg.visual.PackTextures.paper(customModelData));
-            display.setBillboard(Display.Billboard.VERTICAL);
-            display.setTransformation(new Transformation(
-                    new Vector3f(0f, 1.0f, 0f),
-                    new AxisAngle4f(0f, 0f, 1f, 0f),
-                    new Vector3f(1.6f, 1.6f, 1.6f),
-                    new AxisAngle4f(0f, 0f, 1f, 0f)));
-            display.addScoreboardTag(NPC_TAG);
+    private Figure spawnFigure(Location location, NpcLook look, String name, String status, String roleTag) {
+        Mannequin body = location.getWorld().spawn(location, Mannequin.class, m -> {
+            m.setProfile(ResolvableProfile.resolvableProfile()
+                    .skinPatch(skin -> skin
+                            .body(Key.key(look.skin()))
+                            .model(look.slim() ? PlayerTextures.SkinModel.SLIM : PlayerTextures.SkinModel.CLASSIC))
+                    .build());
+            var parts = m.getSkinParts();
+            parts.setHatsEnabled(true);
+            parts.setJacketEnabled(true);
+            parts.setLeftSleeveEnabled(true);
+            parts.setRightSleeveEnabled(true);
+            parts.setLeftPantsEnabled(true);
+            parts.setRightPantsEnabled(true);
+            parts.setCapeEnabled(false);
+            m.setSkinParts(parts);
+            m.customName(Component.text(name));
+            m.setCustomNameVisible(true);
+            m.setDescription(Component.text(status, NamedTextColor.GRAY));
+            m.setImmovable(true);
+            m.setInvulnerable(true);
+            m.setCollidable(false);
+            m.setSilent(true);
+            m.setRemoveWhenFarAway(false);
+            hold(m.getEquipment(), look);
+            m.addScoreboardTag(NPC_TAG);
+            m.addScoreboardTag(roleTag);
         });
-        TextDisplay plate = world.spawn(location, TextDisplay.class, p -> {
-            p.text(Component.text(name));
-            p.setBillboard(Display.Billboard.CENTER);
-            p.setTransformation(new Transformation(
-                    new Vector3f(0f, 2.2f, 0f),
-                    new AxisAngle4f(0f, 0f, 1f, 0f),
-                    new Vector3f(1f, 1f, 1f),
-                    new AxisAngle4f(0f, 0f, 1f, 0f)));
-            p.addScoreboardTag(NPC_TAG);
-        });
-        Interaction hitbox = world.spawn(location, Interaction.class, h -> {
-            h.setInteractionWidth(1.0f);
-            h.setInteractionHeight(2.0f);
-            h.setResponsive(true);
-            h.addScoreboardTag(NPC_TAG);
-            h.addScoreboardTag(roleTag);
-        });
-        return new Figure(body, plate, hitbox);
+        bodies.add(body);
+        return new Figure(body);
     }
 
-    /** Maps an NPC role string to its resource-pack custom_model_data, defaulting to a villager. */
-    private static int cmdForRole(String role) {
-        String r = role == null ? "" : role.toLowerCase(java.util.Locale.ROOT);
-        return switch (r) {
-            case "baker" -> dev.minigame.rpg.visual.PackTextures.NPC_BAKER;
-            case "cook", "chef" -> dev.minigame.rpg.visual.PackTextures.NPC_COOK;
-            case "blacksmith", "smith" -> dev.minigame.rpg.visual.PackTextures.NPC_BLACKSMITH;
-            case "merchant", "trader", "shopkeeper" -> dev.minigame.rpg.visual.PackTextures.NPC_MERCHANT;
-            case "guard", "soldier" -> dev.minigame.rpg.visual.PackTextures.NPC_GUARD;
-            case "king" -> dev.minigame.rpg.visual.PackTextures.NPC_KING;
-            default -> dev.minigame.rpg.visual.PackTextures.NPC_VILLAGER_MAN;
-        };
+    private static void hold(EntityEquipment gear, NpcLook look) {
+        if (gear == null) {
+            return;
+        }
+        Material main = look.mainHand() == null ? null : Material.matchMaterial(look.mainHand());
+        Material off = look.offHand() == null ? null : Material.matchMaterial(look.offHand());
+        if (main != null) {
+            gear.setItemInMainHand(new ItemStack(main));
+        }
+        if (off != null) {
+            gear.setItemInOffHand(new ItemStack(off));
+        }
     }
 
     /** The village the NPCs live in (identities, relationships, routines). */
@@ -257,9 +234,9 @@ public final class NpcManager {
     }
 
     /**
-     * One walking step for every resident: work out where its routine wants it this hour, show what
-     * it is doing on its nameplate, and step it toward that place. NPCs someone is talking to hold
-     * still ({@code engaged}), as do NPCs whose next step lies in an unloaded chunk.
+     * Re-plans every resident: works out where its routine wants it this hour, shows what it is doing
+     * under its name, and sets where {@link #tickMotion} should walk it. NPCs someone is talking to
+     * hold still ({@code engaged}).
      */
     public void tickRoutines(java.util.function.Predicate<UUID> engaged) {
         residents.values().removeIf(r -> !r.figure.valid());
@@ -271,17 +248,68 @@ public final class NpcManager {
             boolean arrived = Walker.arrived(r.at, target);
             boolean busy = engaged.test(r.identityId);
             setStatus(r, busy ? "chatting" : arrived ? block.activity().label() : "on the way");
-            if (arrived || busy) {
+            r.walkTo = arrived || busy ? null : target;
+        }
+    }
+
+    /**
+     * Runs every tick: walks each resident with somewhere to be a small step toward it, facing where
+     * it's going (small per-tick moves make the client play the walk cycle), and every few ticks
+     * turns NPCs that are standing still to look at the nearest player in range.
+     */
+    public void tickMotion() {
+        tick++;
+        for (Resident r : residents.values()) {
+            Point target = r.walkTo;
+            if (target == null || !r.figure.valid()) {
                 continue;
             }
-            Point next = Walker.step(r.at, target, STRIDE);
+            World world = r.figure.body().getWorld();
+            if (Walker.arrived(r.at, target)) {
+                r.walkTo = null;
+                continue;
+            }
+            Point next = Walker.step(r.at, target, WALK_SPEED);
             if (!world.isChunkLoaded((int) Math.floor(next.x()) >> 4, (int) Math.floor(next.z()) >> 4)) {
                 continue;
             }
             double y = groundY(world, next);
+            float yaw = (float) Math.toDegrees(Math.atan2(-(next.x() - r.at.x()), next.z() - r.at.z()));
             r.at = new Point(next.x(), y, next.z());
-            r.figure.moveTo(new Location(world, next.x(), y, next.z()), ROUTINE_PERIOD);
+            r.figure.body().teleport(new Location(world, next.x(), y, next.z(), yaw, 0f));
         }
+        if (tick % LOOK_PERIOD != 0) {
+            return;
+        }
+        bodies.removeIf(b -> !b.isValid());
+        for (Mannequin body : bodies) {
+            if (isWalking(body)) {
+                continue;
+            }
+            Player nearest = nearestPlayer(body.getLocation());
+            if (nearest != null) {
+                body.lookAt(nearest.getEyeLocation(), LookAnchor.EYES);
+            }
+        }
+    }
+
+    private boolean isWalking(Mannequin body) {
+        UUID id = talkerIdentity.get(body.getUniqueId());
+        Resident r = id == null ? null : residents.get(id);
+        return r != null && r.walkTo != null;
+    }
+
+    private static Player nearestPlayer(Location at) {
+        Player best = null;
+        double bestD = LOOK_RADIUS * LOOK_RADIUS;
+        for (Player p : at.getWorld().getPlayers()) {
+            double d = p.getLocation().distanceSquared(at);
+            if (d <= bestD) {
+                bestD = d;
+                best = p;
+            }
+        }
+        return best;
     }
 
     private void setStatus(Resident r, String status) {
@@ -289,9 +317,7 @@ public final class NpcManager {
             return;
         }
         r.shownStatus = status;
-        r.figure.plate().text(Component.text(r.name)
-                .append(Component.newline())
-                .append(Component.text(status, NamedTextColor.GRAY)));
+        r.figure.body().setDescription(Component.text(status, NamedTextColor.GRAY));
     }
 
     /** Sets the home of the nearest resident within {@code radius} blocks; returns its name. */
@@ -356,30 +382,6 @@ public final class NpcManager {
             return Optional.empty();
         }
         return Optional.ofNullable(talkerIdentity.get(clicked.getUniqueId()));
-    }
-
-    private static final int ANIMATION_PERIOD = 10; // ticks between keyframes
-
-    /** Call every {@link #ANIMATION_PERIOD} ticks to advance the procedural idle. */
-    public void tickAnimations() {
-        tick++;
-        rigs.removeIf(d -> !d.isValid());
-        for (Display rig : rigs) {
-            rig.setInterpolationDelay(0);
-            rig.setInterpolationDuration(ANIMATION_PERIOD);
-            rig.setTransformation(idleTransform(tick));
-        }
-    }
-
-    /** A slow yaw spin plus a gentle bob — computed, not pre-baked, so it reads as "procedural". */
-    private static Transformation idleTransform(int tick) {
-        float yaw = (float) (tick * Math.PI / 8.0); // ~quarter turn per keyframe
-        float bob = (float) (0.12 * Math.sin(tick * Math.PI / 8.0));
-        return new Transformation(
-                new Vector3f(0f, 1.0f + bob, 0f),          // float at ~chest height, bobbing
-                new AxisAngle4f(yaw, 0f, 1f, 0f),           // spin about Y
-                new Vector3f(1.4f, 1.4f, 1.4f),             // a bit larger than a dropped item
-                new AxisAngle4f(0f, 0f, 1f, 0f));
     }
 
     /**
