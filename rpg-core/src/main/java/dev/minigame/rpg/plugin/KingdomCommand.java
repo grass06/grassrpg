@@ -223,7 +223,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             }
         }
         CityLayout layout = CityWorks.layout(k, city, capital);
-        CityBuilder builder = works.builder(k, city, layout, site.getWorld());
+        CityBuilder builder = works.scout(k, city, layout, site.getWorld());
         CityBuilder.Blocked blocked = builder.checkCastle();
         if (blocked != null) {
             CityLayout.Plot castle = layout.castle();
@@ -233,15 +233,14 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                     + " blocks of fairly level ground around you; small bumps, dips and trees are cleared for you.");
             return;
         }
-        // A capital can't be moved, so don't let one be founded where it could never grow.
-        List<Integer> first = new ArrayList<>(builder.partsAt(1));
-        first.addAll(builder.partsAt(2));
-        List<CityBuilder.Blocked> tight = first.stream().map(builder::check).filter(java.util.Objects::nonNull).toList();
-        if (tight.size() * 2 > first.size()) {
-            player.sendRichMessage("<red>There's room for a castle here but not for the city around it: only <white>"
-                    + (first.size() - tight.size()) + " of " + first.size() + "</white> building plots can be used. At <white>x "
-                    + tight.get(0).x() + ", z " + tight.get(0).z() + "</white> " + tight.get(0).reason()
-                    + ". <gray>Try a flatter spot, like open plains.");
+        // A city can't be moved, so it's only founded where all of it fits, right up to its wall.
+        builder.prepare(City.MAX_LEVEL);
+        CityBuilder.Blocked trouble = builder.checkAll();
+        if (trouble != null) {
+            player.sendRichMessage("<red>There's room for a castle here but not for a whole city: at <white>x " + trouble.x()
+                    + ", z " + trouble.z() + "</white> " + trouble.reason() + ". <gray>A full-grown city with its wall is about <white>"
+                    + (2 * layout.reachX(City.MAX_LEVEL) + 1) + " x " + (2 * layout.reachZ(City.MAX_LEVEL) + 1)
+                    + "</white> blocks. Slopes and drops are evened out for you, but not mountains, ravines or other people's buildings.");
             return;
         }
         if (capital) {
@@ -255,6 +254,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             }
             k.treasury().withdraw(City.FOUNDING_COST);
         }
+        works.claimFor(k, city, layout);
         builder.buildCastle();
         works.start(k, city);
         tellMembers(k, capital
@@ -347,8 +347,13 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         if (world == null) {
             return false;
         }
-        CityBuilder builder = works.builder(k, city, CityWorks.layout(k, city), world);
-        long ready = CityWorks.missing(city, builder).stream().filter(part -> builder.check(part) == null).count();
+        CityLayout layout = CityWorks.layout(k, city);
+        works.claimFor(k, city, layout);
+        CityBuilder builder = works.builder(k, city, layout, world);
+        builder.prepare(city.level());
+        List<Integer> missing = builder.missing();
+        long wall = missing.stream().filter(part -> part >= CityBuilder.WALL_PARTS).count();
+        long ready = missing.size() - wall - builder.gaps().size() + (wall > 0 && builder.checkWall() == null ? wall : 0);
         if (ready == 0) {
             return false;
         }
@@ -419,8 +424,8 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     }
 
     /**
-     * True if at least half of what a city's next level adds can be built as the land is now, so money
-     * never goes into a level that would come to nothing. Otherwise explains what's wrong.
+     * True if nearly all of what a city's next level adds can be built as the land is now, so money never
+     * goes into half a district or a wall around nothing. Otherwise explains what's wrong.
      */
     private boolean landReady(Player player, Kingdom k, City city) {
         org.bukkit.World world = org.bukkit.Bukkit.getWorld(city.world());
@@ -428,16 +433,23 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             player.sendRichMessage("<red>The world " + city.name() + " is in isn't loaded.");
             return false;
         }
-        CityBuilder builder = works.builder(k, city, CityWorks.layout(k, city), world);
-        List<Integer> parts = builder.partsAt(city.level() + 1);
-        List<CityBuilder.Blocked> blocked = parts.stream().map(builder::check).filter(java.util.Objects::nonNull).toList();
-        if (blocked.size() * 2 <= parts.size()) {
+        CityLayout layout = CityWorks.layout(k, city);
+        works.claimFor(k, city, layout);
+        CityBuilder builder = works.builder(k, city, layout, world);
+        builder.prepare(city.level() + 1);
+        boolean wall = city.level() + 1 == CityLayout.WALL_LEVEL;
+        // Cities are only founded where everything fits; this leaves room for what's been built there since.
+        List<CityBuilder.Blocked> gaps = builder.gaps();
+        int plots = layout.plots().size();
+        CityBuilder.Blocked hole = builder.brokenStreet();
+        CityBuilder.Blocked first = hole != null ? hole : wall ? builder.checkWall()
+                : CityBuilder.nearlyAll(plots - gaps.size(), plots) ? null : gaps.get(0);
+        if (first == null) {
             return true;
         }
-        CityBuilder.Blocked first = blocked.get(0);
-        player.sendRichMessage("<yellow>There's enough money to expand " + city.name() + ", but <white>" + blocked.size()
-                + " of " + parts.size() + "</white> new parts have no room yet. At <white>x " + first.x() + ", z "
-                + first.z() + "</white> " + first.reason() + ".");
+        player.sendRichMessage("<yellow>There's enough money to expand " + city.name() + ", but "
+                + (hole != null ? "its streets would have a hole in them" : wall ? "its wall can't go up yet" : "<white>" + gaps.size() + "</white> of its buildings would have no room")
+                + ". At <white>x " + first.x() + ", z " + first.z() + "</white> " + first.reason() + ".");
         player.sendRichMessage("<gray>The money stays in the treasury. Fix that, then use <white>/kingdom expand "
                 + city.name() + "</white>.");
         return false;

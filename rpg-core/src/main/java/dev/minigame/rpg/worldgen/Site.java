@@ -7,8 +7,12 @@ import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.TileState;
+import org.bukkit.block.data.BlockData;
 
+import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 /** The world side of {@link SiteSurvey}: tells it what blocks are, and does the digging and filling. */
@@ -57,8 +61,10 @@ public final class Site {
         return null;
     }
 
-    /** Levels a surveyed site whose floor is at {@code floorY}. */
-    public static void level(World world, int floorY, SiteSurvey.Result survey) {
+    /** Levels a surveyed site whose floor is at {@code floorY}. Deep holes are filled with {@code stone}. */
+    public static void level(World world, int floorY, SiteSurvey.Result survey, BlockData stone) {
+        Map<Long, Integer> depth = new HashMap<>();
+        survey.fill().forEach(c -> depth.merge(column(c), 1, Integer::sum));
         for (Cell c : survey.cut()) {
             Block block = world.getBlockAt(c.x(), c.y(), c.z());
             // Felling a tree tells its neighbours, so whatever is left of the crown decays.
@@ -69,12 +75,34 @@ public final class Site {
             }
         }
         for (Cell c : survey.fill()) {
-            world.getBlockAt(c.x(), c.y(), c.z())
-                    .setType(c.y() == floorY - 1 ? Material.GRASS_BLOCK : Material.DIRT, false);
+            Block block = world.getBlockAt(c.x(), c.y(), c.z());
+            if (depth.get(column(c)) > SiteSurvey.MAX_DIP && c.y() < floorY - 1) {
+                block.setBlockData(stone, false);
+            } else {
+                block.setType(c.y() == floorY - 1 ? Material.GRASS_BLOCK : Material.DIRT, false);
+            }
         }
     }
 
+    private static long column(Cell c) {
+        return (long) c.x() << 32 | c.z() & 0xFFFFFFFFL;
+    }
+
+    /** What's known of a material alone; the rest depends on the block. */
+    private static final Map<Material, Kind> KNOWN = new EnumMap<>(Material.class);
+
     static Kind kind(Block block) {
+        Kind known = KNOWN.get(block.getType());
+        if (known == null) {
+            known = workOut(block);
+            if (known == Kind.AIR || known == Kind.LIQUID || known == Kind.TREE || known == Kind.GROUND) {
+                KNOWN.put(block.getType(), known);
+            }
+        }
+        return known;
+    }
+
+    private static Kind workOut(Block block) {
         Material type = block.getType();
         if (type.isAir()) {
             return Kind.AIR;

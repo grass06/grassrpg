@@ -76,6 +76,11 @@ public final class SiteSurvey {
 
     /** Surveys the columns x1..x2, z1..z2, {@code height} blocks up from {@code floorY}. */
     public static Result survey(Ground ground, int x1, int z1, int x2, int z2, int floorY, int height) {
+        return survey(ground, x1, z1, x2, z2, floorY, height, MAX_RISE, MAX_DIP);
+    }
+
+    /** The same, but digging away up to {@code maxRise} blocks and filling holes up to {@code maxDip} deep. */
+    public static Result survey(Ground ground, int x1, int z1, int x2, int z2, int floorY, int height, int maxRise, int maxDip) {
         int problems = 0;
         Spot nearest = null;
         long nearestD = Long.MAX_VALUE;
@@ -83,9 +88,9 @@ public final class SiteSurvey {
         List<Cell> fill = new ArrayList<>();
         for (int x = x1; x <= x2; x++) {
             for (int z = z1; z <= z2; z++) {
-                Problem p = above(ground, x, floorY, z, height, cut);
+                Problem p = above(ground, x, floorY, z, height, maxRise, cut);
                 if (p == null) {
-                    p = below(ground, x, floorY, z, fill);
+                    p = below(ground, x, floorY, z, maxDip, fill);
                 }
                 if (p == null) {
                     continue;
@@ -103,11 +108,11 @@ public final class SiteSurvey {
     }
 
     /** Collects what has to be cleared above the floor, or says why it can't be. */
-    private static Problem above(Ground ground, int x, int floorY, int z, int height, List<Cell> cut) {
+    private static Problem above(Ground ground, int x, int floorY, int z, int height, int maxRise, List<Cell> cut) {
         for (int dy = 0; dy < Math.max(height, TREE_HEIGHT); dy++) {
             Kind kind = ground.kind(x, floorY + dy, z);
-            if (dy >= height && kind != Kind.TREE) {
-                continue; // above the building only leftover treetops matter
+            if (dy >= height && kind != Kind.TREE && (kind != Kind.GROUND || dy > maxRise)) {
+                continue; // above the building only leftover treetops and hilltops matter
             }
             switch (kind) {
                 case AIR -> {
@@ -120,7 +125,7 @@ public final class SiteSurvey {
                     return Problem.BUILT_ON;
                 }
                 case GROUND -> {
-                    if (dy >= MAX_RISE) {
+                    if (dy >= maxRise) {
                         return Problem.HILL;
                     }
                 }
@@ -133,12 +138,12 @@ public final class SiteSurvey {
     }
 
     /** Collects what has to be filled up to floor level, or says why it can't be. */
-    private static Problem below(Ground ground, int x, int floorY, int z, List<Cell> fill) {
+    private static Problem below(Ground ground, int x, int floorY, int z, int maxDip, List<Cell> fill) {
         if (ground.kind(x, floorY - 1, z) == Kind.PROTECTED) {
             return Problem.BUILT_ON; // don't pave over a chest
         }
         List<Cell> gap = new ArrayList<>();
-        for (int depth = 1; depth <= MAX_DIP + 1; depth++) {
+        for (int depth = 1; depth <= maxDip + 1; depth++) {
             Kind kind = ground.kind(x, floorY - depth, z);
             if (kind == Kind.GROUND || kind == Kind.BUILT || kind == Kind.PROTECTED) {
                 fill.addAll(gap);

@@ -38,6 +38,8 @@ public final class CityWorks {
 
     private static final int PAVED_PER_TICK = 40;
     private static final int TICKS_PER_PART = 8;
+    /** Land claimed outside the city wall, where the avenues run out. */
+    private static final int OUTSKIRTS = 16;
 
     private static final class Job {
         final UUID kingdom;
@@ -45,6 +47,8 @@ public final class CityWorks {
         /** Null until the work has been planned. */
         Deque<Map.Entry<CityLayout.Cell, Integer>> streets;
         Deque<Integer> parts;
+        CityBuilder builder;
+        boolean wallChecked;
         int built;
         final List<Blocked> blocked = new ArrayList<>();
         int wait;
@@ -88,20 +92,30 @@ public final class CityWorks {
     public CityBuilder builder(Kingdom k, City c, CityLayout layout, World world) {
         return new CityBuilder(world, c.x(), c.y(), c.z(), layout, style(k),
                 (cx, cz) -> claims.owner(new ChunkPos(c.world(), cx, cz)).filter(k.id()::equals).isPresent(),
-                c.built().keySet());
+                c.built());
     }
 
-    /** Parts the city should have at its level but doesn't yet. */
-    public static List<Integer> missing(City c, CityBuilder builder) {
-        List<Integer> missing = new ArrayList<>();
-        for (int level = 1; level <= c.level(); level++) {
-            for (int part : builder.partsAt(level)) {
-                if (!c.built().containsKey(part)) {
-                    missing.add(part);
+    /** A builder for a city that isn't founded yet, which may use any land that's free. */
+    public CityBuilder scout(Kingdom k, City c, CityLayout layout, World world) {
+        return new CityBuilder(world, c.x(), c.y(), c.z(), layout, style(k),
+                (cx, cz) -> claims.owner(new ChunkPos(c.world(), cx, cz)).filter(o -> !o.equals(k.id())).isEmpty(), Map.of()).cautious();
+    }
+
+    /**
+     * Claims the land a fully grown city here needs, so it never gets holes where nobody thought to
+     * claim. Land of other kingdoms is left alone.
+     */
+    public void claimFor(Kingdom k, City c, CityLayout layout) {
+        int rx = layout.reachX(CityLayout.WALL_LEVEL) + OUTSKIRTS;
+        int rz = layout.reachZ(CityLayout.WALL_LEVEL) + OUTSKIRTS;
+        for (int cx = (c.x() - rx) >> 4; cx <= (c.x() + rx) >> 4; cx++) {
+            for (int cz = (c.z() - rz) >> 4; cz <= (c.z() + rz) >> 4; cz++) {
+                ChunkPos chunk = new ChunkPos(c.world(), cx, cz);
+                if (!claims.isClaimed(chunk)) {
+                    claims.claim(chunk, k.id());
                 }
             }
         }
-        return missing;
     }
 
     public boolean busy(Kingdom k, City c) {
@@ -145,12 +159,17 @@ public final class CityWorks {
         if (world == null) {
             return true; // the kingdom was disbanded, or its world unloaded
         }
-        CityBuilder builder = builder(k, city, layout(k, city), world);
         if (job.streets == null) {
-            job.streets = new ArrayDeque<>(builder.planStreets(city.level()).entrySet());
-            job.parts = new ArrayDeque<>(missing(city, builder));
+            CityLayout layout = layout(k, city);
+            claimFor(k, city, layout);
+            job.builder = builder(k, city, layout, world);
+            job.builder.prepare(city.level());
+            job.streets = new ArrayDeque<>(job.builder.streets().entrySet());
+            job.parts = new ArrayDeque<>(job.builder.missing());
+            job.wallChecked = false;
             return false;
         }
+        CityBuilder builder = job.builder;
         if (!job.streets.isEmpty()) {
             for (int i = 0; i < PAVED_PER_TICK && !job.streets.isEmpty(); i++) {
                 var spot = job.streets.poll();
@@ -160,6 +179,15 @@ public final class CityWorks {
         }
         Integer part = job.parts.poll();
         if (part != null) {
+            if (part >= CityBuilder.WALL_PARTS && !job.wallChecked) {
+                job.wallChecked = true;
+                Blocked b = builder.checkWall();
+                if (b != null) {
+                    job.blocked.add(new Blocked("the city wall can't go up yet: " + b.reason(), b.x(), b.z()));
+                    job.parts.clear(); // only the wall is left, and half a wall is worse than none
+                    return false;
+                }
+            }
             CityBuilder.Outcome outcome = builder.build(part);
             if (!outcome.built()) {
                 job.blocked.add(outcome.blocked());
