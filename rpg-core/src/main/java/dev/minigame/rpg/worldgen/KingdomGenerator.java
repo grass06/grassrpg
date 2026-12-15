@@ -42,6 +42,23 @@ public final class KingdomGenerator {
                 bp.keep(), bp.gate());
     }
 
+    /**
+     * The map of a city.
+     *
+     * @param oldCastle the size of its castle if it was built before cities had streets and houses;
+     *                  that castle is left as it is and the city laid out around it. 0 otherwise
+     */
+    public static CityLayout layout(long kingdomSeed, boolean capital, int x, int z, int oldCastle) {
+        Blueprint bp = capital ? forLevel(kingdomSeed, Math.max(1, oldCastle))
+                : forTown(kingdomSeed, x, z, Math.max(1, oldCastle));
+        long own = kingdomSeed * 31 + x * 0x9E3779B97F4A7C15L + z * 0xC2B2AE3D27D4EB4FL;
+        if (oldCastle > 0) {
+            return new CityLayout(bp.footprintHalfWidth(), bp.footprintHalfLength(), bp.gate(), own);
+        }
+        Random r = new Random(own);
+        return new CityLayout(10 + r.nextInt(3), 10 + r.nextInt(3), bp.gate(), own);
+    }
+
     public static Blueprint generate(long seed, int areaChunks) {
         Random r = new Random(seed);
         Palette palette = Palettes.forSeed(seed);

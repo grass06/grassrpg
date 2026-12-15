@@ -117,6 +117,20 @@ public final class Kingdom {
         towns.add(Objects.requireNonNull(stored, "stored"));
     }
 
+    /** Notes that part of a city now stands. */
+    public void markBuilt(String cityName, int part, int floorY) {
+        if (capital != null && capital.name().equalsIgnoreCase(cityName)) {
+            capital = capital.with(part, floorY);
+            return;
+        }
+        for (int i = 0; i < towns.size(); i++) {
+            if (towns.get(i).name().equalsIgnoreCase(cityName)) {
+                towns.set(i, towns.get(i).with(part, floorY));
+                return;
+            }
+        }
+    }
+
     /** Moves the capital up one level. */
     public void expandCapital() {
         if (capital == null) {

@@ -141,7 +141,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
 
         getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars), this);
-        KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles, profiles);
+        CityWorks cityWorks = new CityWorks(kingdoms, claims);
+        KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles, profiles, cityWorks);
         for (String name : new String[] {"kingdom", "war"}) {
             var cmd = getCommand(name);
             if (cmd != null) {
@@ -158,6 +159,10 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 () -> npcs.tickRoutines(conversations::isEngaged), NpcManager.ROUTINE_PERIOD, NpcManager.ROUTINE_PERIOD);
         dummyTask = getServer().getScheduler()
                 .runTaskTimer(this, dummies::tick, dummies.tickPeriod(), dummies.tickPeriod());
+        // These end with the plugin, when the server cancels all of its tasks.
+        getServer().getScheduler().runTaskTimer(this, cityWorks::tick, 1L, 1L);
+        CityPeople cityPeople = new CityPeople(kingdoms, npcs);
+        getServer().getScheduler().runTaskTimer(this, cityPeople::tick, CityPeople.PERIOD, CityPeople.PERIOD);
         conversationTimeoutTask = getServer().getScheduler()
                 .runTaskTimer(this, conversations::tickTimeouts, 20L * 10L, 20L * 10L);
         // Prices drift back toward base once a minute, so a rush on bread fades over ~an hour.

@@ -16,7 +16,7 @@ public final class SiteSurvey {
     /** Holes and water up to this many blocks deep are filled in. */
     public static final int MAX_DIP = 3;
     /** Trees are cleared to this height, so no crowns are left hanging over the castle. */
-    private static final int TREE_HEIGHT = 32;
+    static final int TREE_HEIGHT = 32;
 
     /** What a block means to a builder. */
     public enum Kind {
@@ -61,7 +61,7 @@ public final class SiteSurvey {
 
     /**
      * @param problems how many columns can't be levelled
-     * @param nearest  the one closest to the centre, or null if there are none
+     * @param nearest  the one closest to the middle of the site, or null if there are none
      * @param cut      blocks to clear
      * @param fill     blocks to fill with earth
      */
@@ -74,31 +74,15 @@ public final class SiteSurvey {
     private SiteSurvey() {
     }
 
-    /** Surveys the columns within {@code halfX}/{@code halfZ} of the centre, {@code height} blocks up from {@code floorY}. */
-    public static Result survey(Ground ground, int centreX, int floorY, int centreZ, int halfX, int halfZ, int height) {
-        return surveyRing(ground, centreX, floorY, centreZ, -1, -1, halfX, halfZ, height);
-    }
-
-    /**
-     * Surveys only the ring an expansion will add: the columns within {@code halfX}/{@code halfZ} but
-     * outside the {@code oldHalfX}/{@code oldHalfZ} already built on.
-     */
-    public static Result surveyRing(Ground ground, int centreX, int floorY, int centreZ, int oldHalfX, int oldHalfZ,
-                                    int halfX, int halfZ, int height) {
-        int columns = 0;
+    /** Surveys the columns x1..x2, z1..z2, {@code height} blocks up from {@code floorY}. */
+    public static Result survey(Ground ground, int x1, int z1, int x2, int z2, int floorY, int height) {
         int problems = 0;
         Spot nearest = null;
         long nearestD = Long.MAX_VALUE;
         List<Cell> cut = new ArrayList<>();
         List<Cell> fill = new ArrayList<>();
-        for (int dx = -halfX; dx <= halfX; dx++) {
-            for (int dz = -halfZ; dz <= halfZ; dz++) {
-                if (Math.abs(dx) <= oldHalfX && Math.abs(dz) <= oldHalfZ) {
-                    continue;
-                }
-                columns++;
-                int x = centreX + dx;
-                int z = centreZ + dz;
+        for (int x = x1; x <= x2; x++) {
+            for (int z = z1; z <= z2; z++) {
                 Problem p = above(ground, x, floorY, z, height, cut);
                 if (p == null) {
                     p = below(ground, x, floorY, z, fill);
@@ -107,14 +91,15 @@ public final class SiteSurvey {
                     continue;
                 }
                 problems++;
-                long d = (long) dx * dx + (long) dz * dz;
-                if (d < nearestD) {
-                    nearestD = d;
+                long dx = 2L * x - x1 - x2;
+                long dz = 2L * z - z1 - z2;
+                if (dx * dx + dz * dz < nearestD) {
+                    nearestD = dx * dx + dz * dz;
                     nearest = new Spot(x, z, p);
                 }
             }
         }
-        return new Result(columns, problems, nearest, List.copyOf(cut), List.copyOf(fill));
+        return new Result((x2 - x1 + 1) * (z2 - z1 + 1), problems, nearest, List.copyOf(cut), List.copyOf(fill));
     }
 
     /** Collects what has to be cleared above the floor, or says why it can't be. */

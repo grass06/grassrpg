@@ -14,7 +14,7 @@ public final class Anchors {
 
     private final String homePlace;
     private final String workPlace;
-    private final Point work;
+    private volatile Point work;
     private volatile Point home;
 
     public Anchors(String homePlace, String workPlace, Point work) {
@@ -25,6 +25,10 @@ public final class Anchors {
 
     public void setHome(Point home) {
         this.home = home;
+    }
+
+    public void setWork(Point work) {
+        this.work = work;
     }
 
     public Optional<Point> home() {

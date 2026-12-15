@@ -45,6 +45,8 @@ class SqliteWorldStoreTest {
         avalon.expandCapital();
         avalon.expandCapital();
         avalon.foundTown(dev.minigame.rpg.kingdom.City.founded("Zeta", "world", 224, 71, -40));
+        avalon.markBuilt("Avalon", 2, 70);
+        avalon.markBuilt("Zeta", 5, 71);
         avalon.foundTown(dev.minigame.rpg.kingdom.City.founded("Alpha", "world", 424, 72, -40));
         avalon.expandTown("Zeta");
 

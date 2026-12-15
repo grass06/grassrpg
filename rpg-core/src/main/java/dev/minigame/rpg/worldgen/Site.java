@@ -2,7 +2,6 @@ package dev.minigame.rpg.worldgen;
 
 import dev.minigame.rpg.worldgen.SiteSurvey.Cell;
 import dev.minigame.rpg.worldgen.SiteSurvey.Kind;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.World;
@@ -35,25 +34,43 @@ public final class Site {
     private Site() {
     }
 
-    /** Surveys the land for {@code to} at {@code centre}, skipping what {@code from} (if any) already covers. */
-    public static SiteSurvey.Result survey(Location centre, Blueprint from, Blueprint to) {
-        World world = centre.getWorld();
-        return SiteSurvey.surveyRing((x, y, z) -> kind(world.getBlockAt(x, y, z)),
-                centre.getBlockX(), centre.getBlockY(), centre.getBlockZ(),
-                from == null ? -1 : from.footprintHalfWidth(), from == null ? -1 : from.footprintHalfLength(),
-                to.footprintHalfWidth() + MARGIN, to.footprintHalfLength() + MARGIN,
-                from == null ? to.totalHeight() : to.wallHeight() + 4);
+    /** How far above and below the castle a city's streets and buildings may lie. */
+    private static final int MAX_SLOPE = 24;
+
+    /** The top of the land somewhere, under any plants and trees. */
+    public record Surface(int y, Kind kind) {
     }
 
-    /** Levels the site as surveyed. */
-    public static void level(Location centre, SiteSurvey.Result survey) {
-        World world = centre.getWorld();
+    /** Surveys the columns x1..x2, z1..z2 for something {@code height} tall with its floor at {@code floorY}. */
+    public static SiteSurvey.Result survey(World world, int x1, int z1, int x2, int z2, int floorY, int height) {
+        return SiteSurvey.survey((x, y, z) -> kind(world.getBlockAt(x, y, z)), x1, z1, x2, z2, floorY, height);
+    }
+
+    /** The surface at x, z, or null if it lies too far above or below {@code nearY}. */
+    public static Surface surface(World world, int x, int z, int nearY) {
+        for (int y = nearY + MAX_SLOPE; y >= nearY - MAX_SLOPE; y--) {
+            Kind kind = kind(world.getBlockAt(x, y, z));
+            if (kind != Kind.AIR && kind != Kind.PLANT && kind != Kind.TREE) {
+                return y == nearY + MAX_SLOPE ? null : new Surface(y, kind);
+            }
+        }
+        return null;
+    }
+
+    /** Levels a surveyed site whose floor is at {@code floorY}. */
+    public static void level(World world, int floorY, SiteSurvey.Result survey) {
         for (Cell c : survey.cut()) {
-            world.getBlockAt(c.x(), c.y(), c.z()).setType(Material.AIR, false);
+            Block block = world.getBlockAt(c.x(), c.y(), c.z());
+            // Felling a tree tells its neighbours, so whatever is left of the crown decays.
+            block.setType(Material.AIR, Tag.LOGS.isTagged(block.getType()) || Tag.LEAVES.isTagged(block.getType()));
+            Block below = world.getBlockAt(c.x(), c.y() - 1, c.z());
+            if (c.y() == floorY && below.getType() == Material.DIRT) {
+                below.setType(Material.GRASS_BLOCK, false);
+            }
         }
         for (Cell c : survey.fill()) {
             world.getBlockAt(c.x(), c.y(), c.z())
-                    .setType(c.y() == centre.getBlockY() - 1 ? Material.GRASS_BLOCK : Material.DIRT, false);
+                    .setType(c.y() == floorY - 1 ? Material.GRASS_BLOCK : Material.DIRT, false);
         }
     }
 
@@ -65,9 +82,6 @@ public final class Site {
         if (block.isLiquid() || WATER.contains(type)) {
             return Kind.LIQUID;
         }
-        if (Tag.CROPS.isTagged(type) || type != Material.BEE_NEST && block.getState(false) instanceof TileState) {
-            return Kind.PROTECTED;
-        }
         if (Tag.LEAVES.isTagged(type) || TREE.contains(type)
                 || Tag.LOGS.isTagged(type) && !type.name().startsWith("STRIPPED_")) {
             return Kind.TREE;
@@ -76,6 +90,9 @@ public final class Site {
                 || Tag.TERRACOTTA.isTagged(type) || Tag.BASE_STONE_OVERWORLD.isTagged(type)
                 || Tag.BASE_STONE_NETHER.isTagged(type) || type.name().endsWith("_ORE")) {
             return Kind.GROUND;
+        }
+        if (Tag.CROPS.isTagged(type) || block.getState(false) instanceof TileState) {
+            return Kind.PROTECTED;
         }
         return type == Material.SNOW || block.isPassable() ? Kind.PLANT : Kind.BUILT;
     }

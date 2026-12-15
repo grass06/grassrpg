@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -21,7 +22,7 @@ class CityTest {
     @Test
     void growsOneLevelAtATime() {
         assertEquals(1, capital.level());
-        assertEquals(new City("Avalon", "world", 10, 64, -20, 2), capital.expanded());
+        assertEquals(new City("Avalon", "world", 10, 64, -20, 2, 0, Map.of()), capital.expanded());
     }
 
     @Test
@@ -40,8 +41,33 @@ class CityTest {
 
     @Test
     void rejectsImpossibleLevels() {
-        assertThrows(IllegalArgumentException.class, () -> new City("A", "world", 0, 0, 0, 0));
-        assertThrows(IllegalArgumentException.class, () -> new City("A", "world", 0, 0, 0, City.MAX_LEVEL + 1));
+        assertThrows(IllegalArgumentException.class, () -> new City("A", "world", 0, 0, 0, 0, 0, Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new City("A", "world", 0, 0, 0, City.MAX_LEVEL + 1, 0, Map.of()));
+    }
+
+    @Test
+    void remembersWhatStandsAcrossGrowthAndStorage() {
+        City c = capital.with(3, 64).with(1004, 0).expanded();
+        assertEquals(Map.of(3, 64, 1004, 0), c.built());
+        assertEquals(c, City.stored("Avalon", "world", 10, 64, -20, 2, c.layoutText()));
+        assertEquals(capital, City.stored("Avalon", "world", 10, 64, -20, 1, capital.layoutText()));
+    }
+
+    @Test
+    void citiesFromBeforeStreetsKeepTheirCastle() {
+        City old = City.stored("Avalon", "world", 10, 64, -20, 3, null);
+        assertEquals(3, old.oldCastle());
+        assertTrue(old.built().isEmpty());
+        assertEquals(3, old.expanded().oldCastle());
+    }
+
+    @Test
+    void marksPartsOnTheRightCity() {
+        kingdom.foundCapital(capital);
+        kingdom.restoreTown(town("Beta", 500));
+        kingdom.markBuilt("beta", 7, 70);
+        assertTrue(kingdom.capital().orElseThrow().built().isEmpty());
+        assertEquals(Map.of(7, 70), kingdom.city("Beta").orElseThrow().built());
     }
 
     @Test

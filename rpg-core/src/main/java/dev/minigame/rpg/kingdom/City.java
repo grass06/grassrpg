@@ -2,15 +2,22 @@ package dev.minigame.rpg.kingdom;
 
 import dev.minigame.rpg.economy.Money;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * One of a kingdom's cities: its name, where its castle stands (the block at floor level in the
  * middle of the keep) and how far it has grown. Levels are paid for from the kingdom's treasury. The
  * first city is the capital; see {@link Kingdom} for how the others depend on it.
+ *
+ * @param oldCastle size (1-5) of a castle from before cities had streets and houses, 0 for any other
+ * @param built     the parts of the city that stand, by their number in its layout, with the height
+ *                  of their floor. A part is only ever built once, even if players tear it down
  */
-public record City(String name, String world, int x, int y, int z, int level) {
+public record City(String name, String world, int x, int y, int z, int level, int oldCastle, Map<Integer, Integer> built) {
 
     /** Price of reaching level 2, 3, ... */
     private static final Money[] COSTS = {
@@ -22,7 +29,7 @@ public record City(String name, String world, int x, int y, int z, int level) {
     public static final Money FOUNDING_COST = Money.of(0, 0, 50, 0);
 
     /** Blocks between city centres, so two fully grown cities never run into each other. */
-    public static final int MIN_DISTANCE = 64;
+    public static final int MIN_DISTANCE = 96;
 
     public City {
         Objects.requireNonNull(name, "name");
@@ -30,10 +37,11 @@ public record City(String name, String world, int x, int y, int z, int level) {
         if (level < 1 || level > MAX_LEVEL) {
             throw new IllegalArgumentException("city level must be 1-" + MAX_LEVEL + ": " + level);
         }
+        built = Map.copyOf(built);
     }
 
     public static City founded(String name, String world, int x, int y, int z) {
-        return new City(name, world, x, y, z, 1);
+        return new City(name, world, x, y, z, 1, 0, Map.of());
     }
 
     /** What the next level costs; empty once fully grown. */
@@ -45,7 +53,40 @@ public record City(String name, String world, int x, int y, int z, int level) {
         if (level >= MAX_LEVEL) {
             throw new IllegalStateException(name + " is already fully grown");
         }
-        return new City(name, world, x, y, z, level + 1);
+        return new City(name, world, x, y, z, level + 1, oldCastle, built);
+    }
+
+    /** {@link #oldCastle} and {@link #built} as text for storage, e.g. {@code 0;3:64,4:65}. */
+    public String layoutText() {
+        return oldCastle + ";" + built.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(e -> e.getKey() + ":" + e.getValue()).collect(Collectors.joining(","));
+    }
+
+    /**
+     * Reads a stored city. One without {@code layoutText} dates from when a city was only a castle,
+     * which grew with the city's level.
+     */
+    public static City stored(String name, String world, int x, int y, int z, int level, String layoutText) {
+        int at = Math.max(1, Math.min(MAX_LEVEL, level));
+        if (layoutText == null) {
+            return new City(name, world, x, y, z, at, at, Map.of());
+        }
+        String[] halves = layoutText.split(";", 2);
+        Map<Integer, Integer> built = new HashMap<>();
+        for (String part : halves[1].split(",")) {
+            if (!part.isEmpty()) {
+                String[] idAndY = part.split(":");
+                built.put(Integer.parseInt(idAndY[0]), Integer.parseInt(idAndY[1]));
+            }
+        }
+        return new City(name, world, x, y, z, at, Integer.parseInt(halves[0]), built);
+    }
+
+    /** This city with one more part standing. */
+    public City with(int part, int floorY) {
+        Map<Integer, Integer> more = new HashMap<>(built);
+        more.put(part, floorY);
+        return new City(name, world, x, y, z, level, oldCastle, more);
     }
 
     /** True if a city centred on this spot would crowd this one. */

@@ -30,7 +30,7 @@ class SiteSurveyTest {
     }
 
     private SiteSurvey.Result survey() {
-        return SiteSurvey.survey(this::kind, 100, FEET, 200, 5, 6, 10);
+        return SiteSurvey.survey(this::kind, 95, 194, 105, 206, FEET, 10);
     }
 
     private void assertRefused(Problem problem) {
@@ -132,17 +132,5 @@ class SiteSurveyTest {
         assertEquals(3, r.problems());
         assertEquals(102, r.nearest().x());
         assertEquals(200, r.nearest().z());
-    }
-
-    @Test
-    void aRingSurveyLeavesWhatIsAlreadyBuiltInsideAlone() {
-        edits.put(new Cell(102, 64, 202), Kind.BUILT); // inside the old castle
-        edits.put(new Cell(101, 64, 200), Kind.PLANT);
-        SiteSurvey.Result r = SiteSurvey.surveyRing(this::kind, 100, FEET, 200, 3, 3, 5, 6, 10);
-        assertTrue(r.buildable());
-        assertTrue(r.cut().isEmpty());
-        assertEquals(11 * 13 - 7 * 7, r.columns());
-        edits.put(new Cell(104, 64, 200), Kind.BUILT); // just outside it
-        assertEquals(1, SiteSurvey.surveyRing(this::kind, 100, FEET, 200, 3, 3, 5, 6, 10).problems());
     }
 }

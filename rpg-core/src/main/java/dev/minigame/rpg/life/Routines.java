@@ -16,6 +16,11 @@ public final class Routines {
         return (int) Math.floorMod(6 + t / 1000, 24);
     }
 
+    /** Someone who never leaves their post. */
+    public static DailyRoutine post(String workplace) {
+        return DailyRoutine.builder().block(0, 24, Activity.WORK, workplace).build();
+    }
+
     /** A typical working villager: sleeps at night, works the day, with meals and an evening in the tavern. */
     public static DailyRoutine villager(String home, String workplace) {
         return DailyRoutine.builder()

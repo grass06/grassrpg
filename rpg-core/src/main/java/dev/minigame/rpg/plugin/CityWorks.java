@@ -1,0 +1,203 @@
+package dev.minigame.rpg.plugin;
+
+import dev.minigame.rpg.kingdom.ChunkPos;
+import dev.minigame.rpg.kingdom.City;
+import dev.minigame.rpg.kingdom.ClaimMap;
+import dev.minigame.rpg.kingdom.Kingdom;
+import dev.minigame.rpg.kingdom.KingdomService;
+import dev.minigame.rpg.worldgen.CityBuilder;
+import dev.minigame.rpg.worldgen.CityBuilder.Blocked;
+import dev.minigame.rpg.worldgen.CityLayout;
+import dev.minigame.rpg.worldgen.KingdomGenerator;
+import dev.minigame.rpg.worldgen.Palettes;
+import dev.minigame.rpg.worldgen.Style;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.logging.Level;
+
+/**
+ * The kingdoms' builders. Cities go up a few blocks of street and one building at a time, so players
+ * can watch and the server never stalls. Every part that stands is recorded on its {@link City}, and
+ * parts that couldn't be built (steep ground, someone else's land) are picked up the next time work
+ * starts there.
+ */
+public final class CityWorks {
+
+    private static final int PAVED_PER_TICK = 40;
+    private static final int TICKS_PER_PART = 8;
+
+    private static final class Job {
+        final UUID kingdom;
+        final String city;
+        /** Null until the work has been planned. */
+        Deque<Map.Entry<CityLayout.Cell, Integer>> streets;
+        Deque<Integer> parts;
+        int built;
+        final List<Blocked> blocked = new ArrayList<>();
+        int wait;
+        /** The city grew while its builders were busy; go round once more. */
+        boolean again;
+
+        Job(UUID kingdom, String city) {
+            this.kingdom = kingdom;
+            this.city = city;
+        }
+    }
+
+    private final KingdomService kingdoms;
+    private final ClaimMap claims;
+    private final Map<String, Job> jobs = new LinkedHashMap<>();
+
+    public CityWorks(KingdomService kingdoms, ClaimMap claims) {
+        this.kingdoms = kingdoms;
+        this.claims = claims;
+    }
+
+    /** The kingdom's own id seeds its look, so its cities keep the same style as they grow. */
+    private static long seed(Kingdom k) {
+        return k.id().getMostSignificantBits();
+    }
+
+    public static Style style(Kingdom k) {
+        return Style.of(Palettes.forSeed(seed(k)));
+    }
+
+    /** The map of a city, which needn't have been founded yet. */
+    public static CityLayout layout(Kingdom k, City c, boolean capital) {
+        return KingdomGenerator.layout(seed(k), capital, c.x(), c.z(), c.oldCastle());
+    }
+
+    /** The map of one of the kingdom's cities. */
+    public static CityLayout layout(Kingdom k, City c) {
+        return layout(k, c, k.capital().filter(cap -> cap.name().equalsIgnoreCase(c.name())).isPresent());
+    }
+
+    public CityBuilder builder(Kingdom k, City c, CityLayout layout, World world) {
+        return new CityBuilder(world, c.x(), c.y(), c.z(), layout, style(k),
+                (cx, cz) -> claims.owner(new ChunkPos(c.world(), cx, cz)).filter(k.id()::equals).isPresent(),
+                c.built().keySet());
+    }
+
+    /** Parts the city should have at its level but doesn't yet. */
+    public static List<Integer> missing(City c, CityBuilder builder) {
+        List<Integer> missing = new ArrayList<>();
+        for (int level = 1; level <= c.level(); level++) {
+            for (int part : builder.partsAt(level)) {
+                if (!c.built().containsKey(part)) {
+                    missing.add(part);
+                }
+            }
+        }
+        return missing;
+    }
+
+    public boolean busy(Kingdom k, City c) {
+        return jobs.containsKey(key(k.id(), c.name()));
+    }
+
+    /** Sends the builders to a city to put up everything it should have by now. */
+    public void start(Kingdom k, City c) {
+        Job job = jobs.get(key(k.id(), c.name()));
+        if (job != null) {
+            job.again = true;
+        } else {
+            jobs.put(key(k.id(), c.name()), new Job(k.id(), c.name()));
+        }
+    }
+
+    private static String key(UUID kingdom, String city) {
+        return kingdom + "/" + city.toLowerCase(Locale.ROOT);
+    }
+
+    /** Runs every tick. */
+    public void tick() {
+        jobs.values().removeIf(job -> {
+            try {
+                return step(job);
+            } catch (RuntimeException e) {
+                Bukkit.getLogger().log(Level.SEVERE, "Building the city of " + job.city + " failed", e);
+                return true;
+            }
+        });
+    }
+
+    /** Does a tick's work; true when the job is over. */
+    private boolean step(Job job) {
+        if (job.wait-- > 0) {
+            return false;
+        }
+        Kingdom k = kingdoms.byId(job.kingdom).orElse(null);
+        City city = k == null ? null : k.city(job.city).orElse(null);
+        World world = city == null ? null : Bukkit.getWorld(city.world());
+        if (world == null) {
+            return true; // the kingdom was disbanded, or its world unloaded
+        }
+        CityBuilder builder = builder(k, city, layout(k, city), world);
+        if (job.streets == null) {
+            job.streets = new ArrayDeque<>(builder.planStreets(city.level()).entrySet());
+            job.parts = new ArrayDeque<>(missing(city, builder));
+            return false;
+        }
+        if (!job.streets.isEmpty()) {
+            for (int i = 0; i < PAVED_PER_TICK && !job.streets.isEmpty(); i++) {
+                var spot = job.streets.poll();
+                builder.pave(spot.getKey(), spot.getValue());
+            }
+            return false;
+        }
+        Integer part = job.parts.poll();
+        if (part != null) {
+            CityBuilder.Outcome outcome = builder.build(part);
+            if (!outcome.built()) {
+                job.blocked.add(outcome.blocked());
+                return false;
+            }
+            k.markBuilt(city.name(), part, outcome.floorY());
+            job.built++;
+            job.wait = TICKS_PER_PART;
+            Location at = builder.centre(part, outcome.floorY());
+            world.spawnParticle(Particle.CLOUD, at, 60, 4, 2, 4, 0.02);
+            world.playSound(at, Sound.BLOCK_WOOD_PLACE, 2f, 0.8f);
+            return false;
+        }
+        if (job.again) {
+            job.again = false;
+            job.streets = null;
+            job.blocked.clear();
+            return false;
+        }
+        report(k, city, job);
+        return true;
+    }
+
+    private static void report(Kingdom k, City city, Job job) {
+        StringBuilder line = new StringBuilder("<gold>The builders are done in <white>" + city.name() + "</white>: "
+                + job.built + " new " + (job.built == 1 ? "part" : "parts") + " of the city.");
+        if (!job.blocked.isEmpty()) {
+            Blocked b = job.blocked.get(0);
+            line.append(" <yellow>").append(job.blocked.size()).append(" had to wait; at <white>x ").append(b.x())
+                    .append(", z ").append(b.z()).append("</white> ").append(b.reason())
+                    .append(".</yellow> <gray>Sort that out and use <white>/kingdom expand ").append(city.name())
+                    .append("</white> to fill it in, at no cost.");
+        }
+        for (UUID member : k.members().keySet()) {
+            Player p = Bukkit.getPlayer(member);
+            if (p != null) {
+                p.sendRichMessage(line.toString());
+            }
+        }
+    }
+}

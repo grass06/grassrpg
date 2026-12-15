@@ -1,8 +1,11 @@
 package dev.minigame.rpg.npc;
 
 import dev.minigame.rpg.life.Anchors;
+import dev.minigame.rpg.life.CityRoster;
+import dev.minigame.rpg.life.DailyRoutine;
 import dev.minigame.rpg.life.NpcIdentity;
 import dev.minigame.rpg.life.Point;
+import dev.minigame.rpg.life.RelationType;
 import dev.minigame.rpg.life.TimeBlock;
 import dev.minigame.rpg.life.Walker;
 import dev.minigame.rpg.life.Routines;
@@ -16,7 +19,11 @@ import dev.minigame.rpg.skill.LevelUp;
 import dev.minigame.rpg.skill.XpCurve;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.Door;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import io.papermc.paper.entity.LookAnchor;
 import net.kyori.adventure.key.Key;
@@ -29,12 +36,16 @@ import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.profile.PlayerTextures;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 
 /**
  * Spawns and drives the RPG's NPCs. Each NPC is a {@link Mannequin}: a full player-model body
@@ -79,6 +90,14 @@ public final class NpcManager {
         /** Where the routine wants it right now, or null when it has arrived or is busy. */
         Point walkTo;
         String shownStatus = "";
+        /** Where this one spends the evening, if not at the village's tavern. */
+        Point gather;
+        /** Finds the way between two points; null to walk in a straight line. */
+        BiFunction<Point, Point, List<Point>> way;
+        /** Corners still to come after {@link #walkTo}. */
+        final Deque<Point> path = new ArrayDeque<>();
+        /** Where the path leads. */
+        Point goal;
 
         Resident(UUID identityId, String name, Figure figure, Anchors anchors, Point at) {
             this.identityId = identityId;
@@ -90,6 +109,8 @@ public final class NpcManager {
     }
 
     private final Map<UUID, Resident> residents = new ConcurrentHashMap<>();
+    /** Doors residents have opened, with the tick to close them again. */
+    private final Map<Block, Integer> openDoors = new HashMap<>();
     private volatile Location tavern;
 
     private final ProfileService profiles;
@@ -116,6 +137,8 @@ public final class NpcManager {
                 }
             }
         }
+        openDoors.keySet().forEach(door -> swing(door, false));
+        openDoors.clear();
         bodies.clear();
         talkerIdentity.clear();
         residents.clear();
@@ -152,6 +175,65 @@ public final class NpcManager {
         residents.put(identity.id(), new Resident(identity.id(), name, figure,
                 new Anchors(HOME_PLACE, workplace, here), here));
         return figure.body();
+    }
+
+    /**
+     * Brings someone who lives in a city into the world, wherever their day has them right now. They
+     * are never saved with the world; whoever spawned them decides when they come and go.
+     *
+     * @param way finds their way through the city, as corners ending at the destination
+     */
+    public Entity spawnCitizen(World world, CityRoster.Person p, String city, Point home, Point work, Point gather,
+                               BiFunction<Point, Point, List<Point>> way) {
+        String workplace = "work";
+        DailyRoutine routine = p.stays() ? Routines.post(workplace) : Routines.villager(HOME_PLACE, workplace);
+        Anchors anchors = new Anchors(HOME_PLACE, workplace, work);
+        anchors.setHome(home);
+        int hour = Routines.hourFromDaytimeTicks(world.getTime());
+        Point at = anchors.resolve(routine.activityAt(hour).place(), Optional.of(gather));
+        Location where = new Location(world, at.x(), at.y(), at.z());
+        NpcLook look = NpcLook.of(p.role(), p.name());
+        Figure figure = switch (p.service()) {
+            case TALK -> spawnFigure(where, look, p.name(), p.role(), TALKER_TAG);
+            case TRADE -> spawnFigure(where, look, p.name(), "merchant", SHOP_TAG);
+            case BAKE -> spawnFigure(where, look, p.name(), "baker", BAKER_TAG);
+        };
+        figure.body().setPersistent(false);
+        if (p.service() != CityRoster.Service.TALK) {
+            return figure.body();
+        }
+        village.add(new NpcIdentity(p.id(), p.name(), p.role(), p.age()), p.nature() + "; lives in the city of " + city, routine);
+        if (p.spouse() != null) {
+            village.graph().link(p.id(), p.spouse(), RelationType.SPOUSE);
+        }
+        talkerIdentity.put(figure.body().getUniqueId(), p.id());
+        Resident resident = new Resident(p.id(), p.name(), figure, anchors, at);
+        resident.gather = gather;
+        resident.way = way;
+        residents.put(p.id(), resident);
+        return figure.body();
+    }
+
+    /** Gives a citizen another job, if theirs has changed. */
+    public void reassign(UUID identityId, String role, Point work, Point gather) {
+        Resident r = residents.get(identityId);
+        if (r == null) {
+            return;
+        }
+        r.gather = gather;
+        r.anchors.setWork(work);
+        village.identity(identityId).filter(i -> !i.role().equals(role)).ifPresent(i ->
+                village.add(new NpcIdentity(i.id(), i.name(), role, i.age()), village.personality(i.id()), village.routine(i.id())));
+    }
+
+    /** Takes an NPC out of the world. */
+    public void remove(Entity body) {
+        UUID identity = talkerIdentity.remove(body.getUniqueId());
+        if (identity != null) {
+            residents.remove(identity);
+        }
+        bodies.remove(body);
+        body.remove();
     }
 
     /**
@@ -251,11 +333,19 @@ public final class NpcManager {
             World world = r.figure.body().getWorld();
             int hour = Routines.hourFromDaytimeTicks(world.getTime());
             TimeBlock block = village.routine(r.identityId).activityAt(hour);
-            Point target = r.anchors.resolve(block.place(), tavernIn(world));
+            Point target = r.anchors.resolve(block.place(), r.gather != null ? Optional.of(r.gather) : tavernIn(world));
             boolean arrived = Walker.arrived(r.at, target);
             boolean busy = engaged.test(r.identityId);
             setStatus(r, busy ? "chatting" : arrived ? block.activity().label() : "on the way");
-            r.walkTo = arrived || busy ? null : target;
+            if (arrived || busy) {
+                r.walkTo = null;
+                r.goal = null;
+            } else if (!target.equals(r.goal)) {
+                r.goal = target;
+                r.path.clear();
+                r.path.addAll(r.way == null ? List.of(target) : r.way.apply(r.at, target));
+                r.walkTo = r.path.poll();
+            }
         }
     }
 
@@ -272,14 +362,16 @@ public final class NpcManager {
                 continue;
             }
             World world = r.figure.body().getWorld();
-            if (Walker.arrived(r.at, target)) {
-                r.walkTo = null;
+            // Corners are rounded exactly, or walkers would clip the buildings on them.
+            if (r.path.isEmpty() ? Walker.arrived(r.at, target) : Math.hypot(target.x() - r.at.x(), target.z() - r.at.z()) < 0.05) {
+                r.walkTo = r.path.poll();
                 continue;
             }
             Point next = Walker.step(r.at, target, WALK_SPEED);
             if (!world.isChunkLoaded((int) Math.floor(next.x()) >> 4, (int) Math.floor(next.z()) >> 4)) {
                 continue;
             }
+            openDoor(world, next);
             double y = groundY(world, next);
             float yaw = (float) Math.toDegrees(Math.atan2(-(next.x() - r.at.x()), next.z() - r.at.z()));
             r.at = new Point(next.x(), y, next.z());
@@ -288,6 +380,13 @@ public final class NpcManager {
         if (tick % LOOK_PERIOD != 0) {
             return;
         }
+        openDoors.entrySet().removeIf(e -> {
+            if (tick < e.getValue()) {
+                return false;
+            }
+            swing(e.getKey(), false);
+            return true;
+        });
         bodies.removeIf(b -> !b.isValid());
         for (Mannequin body : bodies) {
             if (isWalking(body)) {
@@ -298,6 +397,28 @@ public final class NpcManager {
                 body.lookAt(nearest.getEyeLocation(), LookAnchor.EYES);
             }
         }
+    }
+
+    /** Opens a closed door someone is about to walk through, and remembers to close it behind them. */
+    private void openDoor(World world, Point at) {
+        Block block = world.getBlockAt((int) Math.floor(at.x()), (int) Math.floor(at.y() + 0.1), (int) Math.floor(at.z()));
+        if (!(block.getBlockData() instanceof Door door) || door.isOpen() && !openDoors.containsKey(block)) {
+            return;
+        }
+        if (!door.isOpen()) {
+            swing(block, true);
+        }
+        openDoors.put(block, tick + 20);
+    }
+
+    private static void swing(Block lower, boolean open) {
+        for (Block half : new Block[] {lower, lower.getRelative(BlockFace.UP)}) {
+            if (half.getBlockData() instanceof Door door) {
+                door.setOpen(open);
+                half.setBlockData(door, false);
+            }
+        }
+        lower.getWorld().playSound(lower.getLocation(), open ? Sound.BLOCK_WOODEN_DOOR_OPEN : Sound.BLOCK_WOODEN_DOOR_CLOSE, 0.6f, 1f);
     }
 
     private boolean isWalking(Mannequin body) {
