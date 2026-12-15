@@ -1,5 +1,6 @@
 package dev.minigame.rpg.persistence;
 
+import dev.minigame.rpg.monster.Lairs;
 import dev.minigame.rpg.kingdom.ChunkPos;
 import dev.minigame.rpg.kingdom.City;
 import dev.minigame.rpg.kingdom.ClaimMap;
@@ -331,6 +332,73 @@ public final class SqliteWorldStore implements AutoCloseable {
         } catch (SQLException ignored) {
             // nothing to do
         }
+    }
+
+    /** Persists where lairs stand and when they were last cleared (whole-table rewrite). */
+    public synchronized void saveLairs(java.util.List<Lairs.Saved> lairs) {
+        try {
+            connection.setAutoCommit(false);
+            try (Statement st = connection.createStatement()) {
+                st.executeUpdate(LAIRS);
+                st.executeUpdate("DELETE FROM lairs");
+            }
+            try (var ps = connection.prepareStatement("INSERT INTO lairs VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                for (Lairs.Saved l : lairs) {
+                    ps.setString(1, l.world());
+                    ps.setInt(2, l.squareX());
+                    ps.setInt(3, l.squareZ());
+                    ps.setInt(4, l.attempt());
+                    ps.setString(5, text(l.centre()));
+                    ps.setString(6, text(l.chest()));
+                    ps.setLong(7, l.clearedAt());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            connection.commit();
+        } catch (SQLException e) {
+            try {
+                connection.rollback();
+            } catch (SQLException ignored) {
+                // nothing more we can do
+            }
+            throw new IllegalStateException("Could not save the lairs", e);
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // connection is unusable anyway
+            }
+        }
+    }
+
+    public synchronized java.util.List<Lairs.Saved> loadLairs() {
+        java.util.List<Lairs.Saved> out = new java.util.ArrayList<>();
+        try (Statement st = connection.createStatement()) {
+            st.executeUpdate(LAIRS);
+            try (var rs = st.executeQuery("SELECT * FROM lairs")) {
+                while (rs.next()) {
+                    out.add(new Lairs.Saved(rs.getString(1), rs.getInt(2), rs.getInt(3), rs.getInt(4),
+                            numbers(rs.getString(5)), numbers(rs.getString(6)), rs.getLong(7)));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not load the lairs", e);
+        }
+        return out;
+    }
+
+    private static final String LAIRS = """
+            CREATE TABLE IF NOT EXISTS lairs (
+                world TEXT NOT NULL, square_x INTEGER NOT NULL, square_z INTEGER NOT NULL, attempt INTEGER NOT NULL,
+                centre TEXT, chest TEXT, cleared_at INTEGER NOT NULL, PRIMARY KEY (world, square_x, square_z))""";
+
+    private static String text(int[] xyz) {
+        return xyz == null ? null : xyz[0] + "," + xyz[1] + "," + xyz[2];
+    }
+
+    private static int[] numbers(String text) {
+        return text == null ? null : java.util.Arrays.stream(text.split(",")).mapToInt(Integer::parseInt).toArray();
     }
 
     /** Persists the market's price multipliers and inflation index (whole-table rewrite). */

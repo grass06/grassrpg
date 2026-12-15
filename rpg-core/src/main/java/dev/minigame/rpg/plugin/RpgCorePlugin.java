@@ -68,6 +68,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
 
     /** The faction id ordinary village NPCs regard the player by, until they belong to a kingdom. */
     private static final String VILLAGE_FACTION = "village";
+    private dev.minigame.rpg.monster.Monsters monsters;
+    private dev.minigame.rpg.monster.Lairs lairs;
+    private QuestDesk quests;
     private BukkitTask autosaveTask;
     private BukkitTask animationTask;
     private BukkitTask dummyTask;
@@ -133,7 +136,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
 
         shops = new dev.minigame.rpg.gui.Shops(market, reputation, VILLAGE_FACTION);
-        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve, conversations, reputation, shops);
+        startMonsters();
+        RpgCommand command = new RpgCommand(this, profiles, npcs, dummies, xpCurve, conversations, reputation, shops,
+                quests, monsters, lairs);
         var rpg = getCommand("rpg");
         if (rpg != null) {
             rpg.setExecutor(command);
@@ -161,7 +166,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 .runTaskTimer(this, dummies::tick, dummies.tickPeriod(), dummies.tickPeriod());
         // These end with the plugin, when the server cancels all of its tasks.
         getServer().getScheduler().runTaskTimer(this, cityWorks::tick, 1L, 1L);
-        CityPeople cityPeople = new CityPeople(kingdoms, npcs);
+        CityPeople cityPeople = new CityPeople(kingdoms, npcs, monsters);
         getServer().getScheduler().runTaskTimer(this, cityPeople::tick, CityPeople.PERIOD, CityPeople.PERIOD);
         conversationTimeoutTask = getServer().getScheduler()
                 .runTaskTimer(this, conversations::tickTimeouts, 20L * 10L, 20L * 10L);
@@ -173,8 +178,70 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         getLogger().info("GrassRPG core enabled.");
     }
 
+    private void startMonsters() {
+        Fighter fighters = new Fighter(profiles, xpCurve);
+        monsters = new dev.minigame.rpg.monster.Monsters(this);
+        monsters.clear(getServer().getWorlds());
+        quests = new QuestDesk(fighters);
+        conversations.setDesk(quests::asked);
+        CityWilds wilds = new CityWilds(kingdoms, claims, getConfig().getInt("monsters.blocks-per-level", 40));
+        lairs = new dev.minigame.rpg.monster.Lairs(getServer(), monsters, wilds, (kind, level, where, by) -> {
+            for (UUID id : by) {
+                Player p = getServer().getPlayer(id);
+                if (p == null) {
+                    continue;
+                }
+                var coins = dev.minigame.rpg.economy.Money.ofCopper(CombatListener.lairCoins(level));
+                fighters.profile(p).purse().deposit(coins);
+                p.sendRichMessage("<gold>" + kind.displayName() + " cleared! <yellow>+" + coins
+                        + "<gold>. Its chest is yours to open.");
+                quests.progress(p, dev.minigame.rpg.quest.Quest.Type.LAIR, QuestDesk.counts(kind));
+            }
+        });
+        quests.setLairs(lairs);
+        if (worldStore != null) {
+            try {
+                lairs.restore(worldStore.loadLairs());
+            } catch (RuntimeException e) {
+                getLogger().severe("Could not load the lairs: " + e.getMessage());
+            }
+        }
+        var listener = new dev.minigame.rpg.monster.MonsterListener(this, monsters, wilds);
+        listener.adoptAll();
+        CombatListener combat = new CombatListener(monsters, lairs, quests, fighters);
+        getServer().getPluginManager().registerEvents(listener, this);
+        getServer().getPluginManager().registerEvents(combat, this);
+        var scheduler = getServer().getScheduler();
+        scheduler.runTaskTimer(this, monsters::tick, 1L, 1L);
+        if (getConfig().getBoolean("monsters.lairs", true)) {
+            scheduler.runTaskTimer(this, lairs::tick, 40L, 20L);
+        }
+        scheduler.runTaskTimer(this, quests::tick, 20L, 20L);
+        scheduler.runTaskTimer(this, wilds::refresh, 100L, 100L);
+        scheduler.runTaskTimer(this, combat::sweep, 1200L, 1200L);
+    }
+
+    /** The chest in a lair stays shut until those who guard it are gone. */
+    @EventHandler(ignoreCancelled = true)
+    public void onOpenLairChest(org.bukkit.event.player.PlayerInteractEvent event) {
+        var block = event.getClickedBlock();
+        if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK || block == null
+                || block.getType() != org.bukkit.Material.CHEST) {
+            return;
+        }
+        int left = lairs.guarding(block);
+        if (left > 0) {
+            event.setCancelled(true);
+            Fighter.hint(event.getPlayer(), "Locked. Deal with its owners first (" + left + " left).",
+                    net.kyori.adventure.text.format.NamedTextColor.RED);
+        }
+    }
+
     @Override
     public void onDisable() {
+        if (monsters != null) {
+            monsters.clear(getServer().getWorlds());
+        }
         if (autosaveTask != null) {
             autosaveTask.cancel();
         }
@@ -230,6 +297,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         if (worldStore != null) {
             worldStore.save(kingdoms, claims, wars, titles, reputation);
             worldStore.saveMarket(market);
+            if (lairs != null) {
+                worldStore.saveLairs(lairs.snapshot());
+            }
         }
     }
 
@@ -244,7 +314,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             event.setCancelled(true);
             Player player = event.getPlayer();
             if (!conversations.isTalking(player.getUniqueId())) {
-                conversations.start(player, buildPersona(identityId, player), identityId);
+                NpcPersona persona = buildPersona(identityId, player);
+                conversations.start(player, persona, identityId);
+                quests.greet(player, identityId, persona.name(), persona.role());
             }
             return;
         }
@@ -301,6 +373,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
+        quests.forget(id);
         getServer().getScheduler().runTaskAsynchronously(this, () -> profiles.unload(id));
     }
 

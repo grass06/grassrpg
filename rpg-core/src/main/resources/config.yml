@@ -16,3 +16,10 @@ dialogue:
   timeout-seconds: 15
   # How many recent messages an NPC remembers within a single conversation.
   history-turns: 8
+
+monsters:
+  # Monsters gain a level every this many blocks away from the nearest city and the world's spawn.
+  blocks-per-level: 40
+  # Bandit camps, wolf dens and boss lairs out in the wilds. They're only built on natural, unclaimed
+  # land well away from cities and anything players have made.
+  lairs: true

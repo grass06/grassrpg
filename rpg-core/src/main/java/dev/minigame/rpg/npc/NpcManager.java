@@ -24,17 +24,16 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.Door;
-import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import io.papermc.paper.entity.LookAnchor;
-import net.kyori.adventure.key.Key;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.profile.PlayerTextures;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -75,6 +74,11 @@ public final class NpcManager {
     public static final int ROUTINE_PERIOD = 20;
     /** Blocks walked per tick by {@link #tickMotion}: an unhurried ~2.4 blocks a second. */
     private static final double WALK_SPEED = 0.12;
+    /** How fast a guard goes after a monster. */
+    private static final double RUN_SPEED = 0.28;
+    /** A guard's reach, and the ticks between two blows. */
+    private static final double REACH = 2.6;
+    private static final int BLOW_PERIOD = 14;
     /** NPCs standing still look at players within this many blocks. */
     private static final double LOOK_RADIUS = 6.0;
     /** How often (ticks) standing NPCs re-aim their gaze. */
@@ -98,6 +102,9 @@ public final class NpcManager {
         final Deque<Point> path = new ArrayDeque<>();
         /** Where the path leads. */
         Point goal;
+        /** A monster this guard is after, or null. */
+        LivingEntity prey;
+        int nextBlow;
 
         Resident(UUID identityId, String name, Figure figure, Anchors anchors, Point at) {
             this.identityId = identityId;
@@ -266,20 +273,7 @@ public final class NpcManager {
      */
     private Figure spawnFigure(Location location, NpcLook look, String name, String status, String roleTag) {
         Mannequin body = location.getWorld().spawn(location, Mannequin.class, m -> {
-            m.setProfile(ResolvableProfile.resolvableProfile()
-                    .skinPatch(skin -> skin
-                            .body(Key.key(look.skin()))
-                            .model(look.slim() ? PlayerTextures.SkinModel.SLIM : PlayerTextures.SkinModel.CLASSIC))
-                    .build());
-            var parts = m.getSkinParts();
-            parts.setHatsEnabled(true);
-            parts.setJacketEnabled(true);
-            parts.setLeftSleeveEnabled(true);
-            parts.setRightSleeveEnabled(true);
-            parts.setLeftPantsEnabled(true);
-            parts.setRightPantsEnabled(true);
-            parts.setCapeEnabled(false);
-            m.setSkinParts(parts);
+            Mannequins.skin(m, look.skin(), look.slim());
             m.customName(Component.text(name));
             m.setCustomNameVisible(true);
             m.setDescription(Component.text(status, NamedTextColor.GRAY));
@@ -309,11 +303,8 @@ public final class NpcManager {
             gear.setItemInOffHand(new ItemStack(off));
         }
         if (look.hat() != null) {
-            // A plain carrier item wearing the pack's 3D hat model; anything in the head slot is
-            // drawn on the head, and the model's own geometry sets its size and shape.
-            ItemStack hat = new ItemStack(Material.PAPER);
-            hat.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL, Key.key(look.hat()));
-            gear.setHelmet(hat);
+            // Anything in the head slot is drawn on the head, and the model's own geometry sets its size and shape.
+            gear.setHelmet(Mannequins.model(look.hat()));
         }
     }
 
@@ -331,6 +322,19 @@ public final class NpcManager {
         residents.values().removeIf(r -> !r.figure.valid());
         for (Resident r : residents.values()) {
             World world = r.figure.body().getWorld();
+            if (r.prey != null) {
+                if (r.prey.isValid() && !r.prey.isDead() && r.prey.getWorld() == world) {
+                    Point to = toPoint(r.prey.getLocation());
+                    setStatus(r, "fighting");
+                    r.goal = to;
+                    r.path.clear();
+                    r.path.addAll(r.way == null || distance(r.at, to) < 6 ? List.of(to) : r.way.apply(r.at, to));
+                    r.walkTo = r.path.poll();
+                    continue;
+                }
+                r.prey = null;
+                r.goal = null;
+            }
             int hour = Routines.hourFromDaytimeTicks(world.getTime());
             TimeBlock block = village.routine(r.identityId).activityAt(hour);
             Point target = r.anchors.resolve(block.place(), r.gather != null ? Optional.of(r.gather) : tavernIn(world));
@@ -362,12 +366,15 @@ public final class NpcManager {
                 continue;
             }
             World world = r.figure.body().getWorld();
+            if (r.prey != null && strike(r)) {
+                continue;
+            }
             // Corners are rounded exactly, or walkers would clip the buildings on them.
             if (r.path.isEmpty() ? Walker.arrived(r.at, target) : Math.hypot(target.x() - r.at.x(), target.z() - r.at.z()) < 0.05) {
                 r.walkTo = r.path.poll();
                 continue;
             }
-            Point next = Walker.step(r.at, target, WALK_SPEED);
+            Point next = Walker.step(r.at, target, r.prey != null ? RUN_SPEED : WALK_SPEED);
             if (!world.isChunkLoaded((int) Math.floor(next.x()) >> 4, (int) Math.floor(next.z()) >> 4)) {
                 continue;
             }
@@ -397,6 +404,36 @@ public final class NpcManager {
                 body.lookAt(nearest.getEyeLocation(), LookAnchor.EYES);
             }
         }
+    }
+
+    /** Sends a guard after a monster, unless they're already fighting one. */
+    public void defend(UUID identityId, LivingEntity monster) {
+        Resident r = residents.get(identityId);
+        if (r != null && r.prey == null) {
+            r.prey = monster;
+        }
+    }
+
+    /** True if the guard is close enough to fight, which they then do. */
+    private boolean strike(Resident r) {
+        Location prey = r.prey.getLocation();
+        if (!r.prey.isValid() || distance(r.at, toPoint(prey)) > REACH + r.prey.getWidth() / 2 || Math.abs(prey.getY() - r.at.y()) > 3) {
+            return false;
+        }
+        Mannequin body = r.figure.body();
+        body.lookAt(r.prey.getEyeLocation(), LookAnchor.EYES);
+        if (tick >= r.nextBlow) {
+            r.nextBlow = tick + BLOW_PERIOD;
+            body.swingMainHand();
+            body.getWorld().playSound(body.getLocation(), Sound.ENTITY_PLAYER_ATTACK_STRONG, 0.8f, 1f);
+            // A share of its health, so guards stay a match for the monsters around their city.
+            r.prey.damage(5 + r.prey.getAttribute(Attribute.MAX_HEALTH).getValue() * 0.15, body);
+        }
+        return true;
+    }
+
+    private static double distance(Point a, Point b) {
+        return Math.hypot(a.x() - b.x(), a.z() - b.z());
     }
 
     /** Opens a closed door someone is about to walk through, and remembers to close it behind them. */

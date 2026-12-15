@@ -6,8 +6,8 @@ author: minigame
 description: Core of the GrassRPG open-world RPG — profiles, currency, skills.
 commands:
   rpg:
-    description: GrassRPG player commands (balance, pay, skills)
-    usage: /rpg [balance|pay|skills]
+    description: GrassRPG player commands (balance, jobs, skills, quests)
+    usage: /rpg [balance|pay|skills|job|quest]
   kingdom:
     description: Found and manage a kingdom, claim land
     usage: /kingdom [found <name>|info|claim|unclaim|build [city]|donate <amount>|expand [city]|cities|list|invite <player>|join [kingdom]|members|kick <player>|promote <player>|demote <player>|leave|disband]

@@ -4,6 +4,7 @@ import dev.minigame.rpg.economy.Money;
 import dev.minigame.rpg.economy.Purse;
 import dev.minigame.rpg.profile.PlayerProfile;
 import dev.minigame.rpg.profile.ProfileRepository;
+import dev.minigame.rpg.quest.Quest;
 import dev.minigame.rpg.skill.SkillProgress;
 import dev.minigame.rpg.skill.SkillSet;
 
@@ -56,6 +57,8 @@ public final class SqliteProfileRepository implements ProfileRepository {
                         dignity     INTEGER NOT NULL DEFAULT 0
                     )""");
             ensureColumn(st, "profiles", "dignity", "INTEGER NOT NULL DEFAULT 0");
+            ensureColumn(st, "profiles", "combat_job", "TEXT");
+            ensureColumn(st, "profiles", "quest", "TEXT");
             st.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS skills (
                         player_id   TEXT NOT NULL,
@@ -91,8 +94,10 @@ public final class SqliteProfileRepository implements ProfileRepository {
             Instant createdAt;
             long copper;
             long dignity;
+            String combatJob;
+            String quest;
             try (PreparedStatement ps = connection.prepareStatement(
-                    "SELECT name, created_at, copper, job, dignity FROM profiles WHERE player_id = ?")) {
+                    "SELECT name, created_at, copper, job, dignity, combat_job, quest FROM profiles WHERE player_id = ?")) {
                 ps.setString(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
@@ -103,6 +108,8 @@ public final class SqliteProfileRepository implements ProfileRepository {
                     copper = rs.getLong("copper");
                     job = rs.getString("job");
                     dignity = rs.getLong("dignity");
+                    combatJob = rs.getString("combat_job");
+                    quest = rs.getString("quest");
                 }
             }
             Map<String, SkillProgress> skills = new HashMap<>();
@@ -115,9 +122,11 @@ public final class SqliteProfileRepository implements ProfileRepository {
                     }
                 }
             }
-            return Optional.of(new PlayerProfile(
-                    playerId, name, createdAt, job, new Purse(Money.ofCopper(copper)), new SkillSet(skills),
-                    dignity));
+            PlayerProfile profile = new PlayerProfile(
+                    playerId, name, createdAt, job, new Purse(Money.ofCopper(copper)), new SkillSet(skills), dignity);
+            profile.setCombatJobId(combatJob);
+            profile.setQuest(Quest.parse(quest).orElse(null));
+            return Optional.of(profile);
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to load profile " + playerId, e);
         }
@@ -129,17 +138,20 @@ public final class SqliteProfileRepository implements ProfileRepository {
             connection.setAutoCommit(false);
             String id = profile.playerId().toString();
             try (PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO profiles (player_id, name, created_at, copper, job, dignity)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO profiles (player_id, name, created_at, copper, job, dignity, combat_job, quest)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(player_id) DO UPDATE SET
                         name = excluded.name, copper = excluded.copper, job = excluded.job,
-                        dignity = excluded.dignity""")) {
+                        dignity = excluded.dignity, combat_job = excluded.combat_job, quest = excluded.quest""")) {
                 ps.setString(1, id);
                 ps.setString(2, profile.lastKnownName());
                 ps.setLong(3, profile.createdAt().toEpochMilli());
                 ps.setLong(4, profile.purse().balance().copper());
                 ps.setString(5, profile.jobId());
                 ps.setLong(6, profile.dignity().score());
+                ps.setString(7, profile.combatJobId());
+                Quest quest = profile.quest();
+                ps.setString(8, quest == null ? null : quest.text());
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = connection.prepareStatement("""

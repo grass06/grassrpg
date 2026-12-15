@@ -7,6 +7,7 @@ import dev.minigame.rpg.life.CityRoster;
 import dev.minigame.rpg.life.CityRoster.Person;
 import dev.minigame.rpg.life.CityRoster.Place;
 import dev.minigame.rpg.life.Point;
+import dev.minigame.rpg.monster.Monsters;
 import dev.minigame.rpg.npc.NpcManager;
 import dev.minigame.rpg.worldgen.CityLayout;
 import dev.minigame.rpg.worldgen.CityLayout.Cell;
@@ -14,11 +15,15 @@ import dev.minigame.rpg.worldgen.CityPaths;
 import dev.minigame.rpg.worldgen.Site;
 import dev.minigame.rpg.worldgen.Style;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Flying;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -38,6 +43,8 @@ final class CityPeople {
     private static final int APPEAR = 100;
     private static final int VANISH = 130;
     private static final int PER_RUN = 8;
+    /** Guards go after monsters this far from the castle. */
+    private static final int GUARDED = 56;
 
     /** A city with players nearby. */
     private static final class Town {
@@ -49,9 +56,11 @@ final class CityPeople {
 
     private final KingdomService kingdoms;
     private final NpcManager npcs;
+    private final Monsters monsters;
     private final Map<String, Town> towns = new HashMap<>();
 
-    CityPeople(KingdomService kingdoms, NpcManager npcs) {
+    CityPeople(KingdomService kingdoms, NpcManager npcs, Monsters monsters) {
+        this.monsters = monsters;
         this.kingdoms = kingdoms;
         this.npcs = npcs;
     }
@@ -72,6 +81,7 @@ final class CityPeople {
                 seen.put(key, town);
                 refresh(k, c, town);
                 populate(world, c, town);
+                defend(world, c, town);
             }
         }
         towns.forEach((key, town) -> {
@@ -129,6 +139,32 @@ final class CityPeople {
                 town.bodies.put(p.id(), body);
                 added++;
             }
+        }
+    }
+
+    /** Sends the guards after any monster that has got in, each after the one nearest to them. */
+    private void defend(World world, City c, Town town) {
+        List<Entity> guards = new ArrayList<>();
+        Map<Entity, UUID> who = new HashMap<>();
+        for (Person p : town.people) {
+            Entity body = town.bodies.get(p.id());
+            if (body != null && p.role().equals("guard")) {
+                guards.add(body);
+                who.put(body, p.id());
+            }
+        }
+        if (guards.isEmpty()) {
+            return;
+        }
+        List<LivingEntity> intruders = new ArrayList<>();
+        for (Entity e : world.getNearbyEntities(new Location(world, c.x(), c.y() + 8, c.z()), GUARDED, 24, GUARDED, monsters::isMonster)) {
+            if (e instanceof LivingEntity m && !m.isDead() && !(m instanceof Flying)) {
+                intruders.add(m);
+            }
+        }
+        for (Entity guard : guards) {
+            intruders.stream().min(Comparator.comparingDouble(m -> m.getLocation().distanceSquared(guard.getLocation())))
+                    .ifPresent(m -> npcs.defend(who.get(guard), m));
         }
     }
 

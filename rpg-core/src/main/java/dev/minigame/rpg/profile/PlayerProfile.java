@@ -1,6 +1,7 @@
 package dev.minigame.rpg.profile;
 
 import dev.minigame.rpg.economy.Purse;
+import dev.minigame.rpg.quest.Quest;
 import dev.minigame.rpg.reputation.Dignity;
 import dev.minigame.rpg.skill.SkillSet;
 
@@ -18,7 +19,9 @@ public final class PlayerProfile {
     private final UUID playerId;
     private final Instant createdAt;
     private volatile String lastKnownName;
-    private volatile String jobId; // null = no job chosen yet
+    private volatile String jobId; // the player's trade; null = none chosen yet
+    private volatile String combatJobId; // null = none chosen yet
+    private volatile Quest quest; // null = none taken
     private final Purse purse;
     private final SkillSet skills;
     private volatile Dignity dignity;
@@ -56,13 +59,31 @@ public final class PlayerProfile {
         this.lastKnownName = name;
     }
 
-    /** The player's current job id, or null if they haven't taken one. */
+    /** The player's current trade (a production job's id), or null if they haven't taken one. */
     public String jobId() {
         return jobId;
     }
 
     public void setJobId(String jobId) {
         this.jobId = jobId;
+    }
+
+    /** The player's current combat job id, or null if they haven't taken one. */
+    public String combatJobId() {
+        return combatJobId;
+    }
+
+    public void setCombatJobId(String combatJobId) {
+        this.combatJobId = combatJobId;
+    }
+
+    /** The quest they're on, or null. */
+    public Quest quest() {
+        return quest;
+    }
+
+    public void setQuest(Quest quest) {
+        this.quest = quest;
     }
 
     public Purse purse() {

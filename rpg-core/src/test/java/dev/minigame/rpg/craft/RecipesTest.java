@@ -38,6 +38,9 @@ class RecipesTest {
             if (!job.production()) {
                 continue;
             }
+            if (!job.production()) {
+                continue;
+            }
             java.util.List<Recipe> ladder = Recipes.forSkill(job.skillId());
             org.junit.jupiter.api.Assertions.assertTrue(ladder.size() >= 4, job.id() + " has a real progression");
             org.junit.jupiter.api.Assertions.assertTrue(ladder.size() <= 7, job.id() + " fits the 7 recipe slots");

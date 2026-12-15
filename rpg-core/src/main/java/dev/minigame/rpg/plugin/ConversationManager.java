@@ -30,6 +30,13 @@ public final class ConversationManager implements Listener {
     private final Plugin plugin;
     private final DialogueService dialogue;
     private final int historyTurns;
+    /** Has answers of its own to some things players say. */
+    interface Desk {
+        /** True if it has dealt with what was said. */
+        boolean asked(Player player, UUID npc, String name, String said);
+    }
+
+    private Desk desk = (player, npc, name, said) -> false;
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
 
     public ConversationManager(Plugin plugin, DialogueService dialogue, int historyTurns) {
@@ -50,6 +57,10 @@ public final class ConversationManager implements Listener {
             this.history = new ConversationHistory(historyTurns);
             this.lastActivity = System.currentTimeMillis();
         }
+    }
+
+    void setDesk(Desk desk) {
+        this.desk = desk;
     }
 
     public boolean isTalking(UUID playerId) {
@@ -102,7 +113,11 @@ public final class ConversationManager implements Listener {
             return;
         }
         session.lastActivity = System.currentTimeMillis();
-        dispatch(player, session, message, false);
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            if (!desk.asked(player, session.npcId, session.persona.name(), message)) {
+                dispatch(player, session, message, false);
+            }
+        });
     }
 
     private void dispatch(Player player, Session session, String message, boolean closeAfter) {

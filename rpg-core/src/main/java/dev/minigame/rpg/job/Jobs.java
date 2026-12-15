@@ -7,8 +7,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Registry of the jobs that exist. Every job here is a production job with its own crafting skill
- * and recipe ladder in {@link dev.minigame.rpg.craft.Recipes}.
+ * Registry of the jobs that exist. Trades (production jobs) have a crafting skill and a recipe ladder
+ * in {@link dev.minigame.rpg.craft.Recipes}; combat jobs fight, see
+ * {@link dev.minigame.rpg.combat.CombatClass}. A player can have one of each.
  */
 public final class Jobs {
 
@@ -18,6 +19,11 @@ public final class Jobs {
     public static final Job CARPENTER = new Job("carpenter", "Carpenter", "woodworking", true);
     public static final Job TAILOR = new Job("tailor", "Tailor", "tailoring", true);
 
+    public static final Job WARRIOR = new Job("warrior", "Warrior", "melee", false);
+    public static final Job ARCHER = new Job("archer", "Archer", "archery", false);
+    public static final Job MAGE = new Job("mage", "Mage", "magic", false);
+    public static final Job CLERIC = new Job("cleric", "Cleric", "faith", false);
+
     private static final Map<String, Job> BY_ID = new LinkedHashMap<>();
 
     static {
@@ -26,6 +32,10 @@ public final class Jobs {
         register(BLACKSMITH);
         register(CARPENTER);
         register(TAILOR);
+        register(WARRIOR);
+        register(ARCHER);
+        register(MAGE);
+        register(CLERIC);
     }
 
     private Jobs() {

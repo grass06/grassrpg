@@ -2,6 +2,7 @@ package dev.minigame.rpg.plugin;
 
 import dev.minigame.rpg.economy.InsufficientFundsException;
 import dev.minigame.rpg.economy.Money;
+import dev.minigame.rpg.combat.CombatClass;
 import dev.minigame.rpg.combat.DummyManager;
 import dev.minigame.rpg.craft.CraftResult;
 import dev.minigame.rpg.craft.CraftingResolver;
@@ -15,6 +16,10 @@ import dev.minigame.rpg.reputation.ReputationTier;
 import dev.minigame.rpg.job.Baker;
 import dev.minigame.rpg.job.Job;
 import dev.minigame.rpg.job.Jobs;
+import dev.minigame.rpg.monster.LairMap.LairKind;
+import dev.minigame.rpg.monster.Lairs;
+import dev.minigame.rpg.monster.MonsterKind;
+import dev.minigame.rpg.monster.Monsters;
 import dev.minigame.rpg.npc.NpcManager;
 import dev.minigame.rpg.profile.PlayerProfile;
 import dev.minigame.rpg.profile.ProfileService;
@@ -58,11 +63,17 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     private final ConversationManager conversations;
     private final ReputationService reputation;
     private final dev.minigame.rpg.gui.Shops shops;
+    private final QuestDesk quests;
+    private final Monsters monsters;
+    private final Lairs lairs;
     private final Random rng = new Random();
 
-    public RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, DummyManager dummies,
+    RpgCommand(Plugin plugin, ProfileService profiles, NpcManager npcs, DummyManager dummies,
                       XpCurve curve, ConversationManager conversations, ReputationService reputation,
-                      dev.minigame.rpg.gui.Shops shops) {
+                      dev.minigame.rpg.gui.Shops shops, QuestDesk quests, Monsters monsters, Lairs lairs) {
+        this.quests = quests;
+        this.monsters = monsters;
+        this.lairs = lairs;
         this.plugin = plugin;
         this.profiles = profiles;
         this.npcs = npcs;
@@ -90,6 +101,9 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             case "worth", "price" -> worth(sender, args);
             case "leave" -> leaveConversation(sender);
             case "dummy" -> dummy(sender, args);
+            case "quest", "quests" -> quest(sender, args);
+            case "spawn" -> spawn(sender, args);
+            case "lair" -> lair(sender, args);
             case "give" -> give(sender, args);
             case "addxp" -> addXp(sender, args);
             default -> help(sender);
@@ -200,10 +214,12 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
         if (args.length >= 2) {
             switch (args[1].toLowerCase(Locale.ROOT)) {
                 case "list" -> {
-                    sender.sendRichMessage("<gold>Jobs:");
-                    for (Job j : Jobs.all()) {
-                        sender.sendRichMessage("<gray> • <white>" + j.id() + " <dark_gray>— " + j.displayName()
-                                + (j.production() ? " (production)" : ""));
+                    sender.sendRichMessage("<gold>Trades <gray>(you can have one)");
+                    Jobs.all().stream().filter(Job::production).forEach(j ->
+                            sender.sendRichMessage("<gray> • <white>" + j.id() + " <dark_gray>(trains " + j.skillId() + ")"));
+                    sender.sendRichMessage("<gold>Combat jobs <gray>(you can have one of these as well)");
+                    for (CombatClass c : CombatClass.values()) {
+                        sender.sendRichMessage("<gray> • <white>" + c.job().id() + "<gray>: " + c.description());
                     }
                     return;
                 }
@@ -217,28 +233,111 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
                         sender.sendRichMessage("<red>No job called <white>" + args[2] + "<red>. Try /rpg job list.");
                         return;
                     }
-                    profile.setJobId(job.id());
-                    sender.sendRichMessage("<green>You are now a <white>" + job.displayName() + "<green>.");
+                    if (job.production()) {
+                        profile.setJobId(job.id());
+                    } else {
+                        profile.setCombatJobId(job.id());
+                    }
+                    sender.sendRichMessage("<green>You are now " + ("AEIOU".indexOf(job.displayName().charAt(0)) >= 0 ? "an" : "a") + " <white>" + job.displayName() + "<green>.");
+                    CombatClass.of(job.id()).ifPresent(c -> explain(sender, c));
                     return;
                 }
                 case "leave" -> {
-                    profile.setJobId(null);
-                    sender.sendRichMessage("<gray>You left your job.");
+                    Job job = args.length < 3 ? null : Jobs.byId(args[2]).orElse(null);
+                    if (args.length < 3 && profile.jobId() != null && profile.combatJobId() != null) {
+                        sender.sendRichMessage("<yellow>Which one? <white>/rpg job leave " + profile.jobId()
+                                + "<yellow> or <white>/rpg job leave " + profile.combatJobId());
+                        return;
+                    }
+                    if (args.length < 3 || job != null && job.id().equals(profile.jobId())) {
+                        profile.setJobId(null);
+                    }
+                    if (args.length < 3 || job != null && job.id().equals(profile.combatJobId())) {
+                        profile.setCombatJobId(null);
+                    }
+                    sender.sendRichMessage("<gray>You left your job. Your skill stays with you.");
                     return;
                 }
                 default -> {
-                    sender.sendRichMessage("<red>Usage: /rpg job [list|join <id>|leave]");
+                    sender.sendRichMessage("<red>Usage: /rpg job [list|join <id>|leave [id]]");
                     return;
                 }
             }
         }
-        Job current = Jobs.byId(profile.jobId()).orElse(null);
-        if (current == null) {
+        Job trade = Jobs.byId(profile.jobId()).orElse(null);
+        CombatClass fights = CombatClass.of(profile.combatJobId()).orElse(null);
+        if (trade == null && fights == null) {
             sender.sendRichMessage("<gray>You have no job. <white>/rpg job list<gray> to see them.");
-        } else {
-            int level = profile.skills().get(current.skillId()).level(curve);
-            sender.sendRichMessage("<gold>Job: <white>" + current.displayName() + " <yellow>(lvl " + level + ")");
+            return;
         }
+        if (trade != null) {
+            sender.sendRichMessage("<gold>Trade: <white>" + trade.displayName() + " <yellow>(lvl "
+                    + profile.skills().get(trade.skillId()).level(curve) + ")");
+        }
+        if (fights != null) {
+            sender.sendRichMessage("<gold>Combat job: <white>" + fights.job().displayName() + " <yellow>(lvl "
+                    + profile.skills().get(fights.job().skillId()).level(curve) + ")");
+            explain(sender, fights);
+        }
+    }
+
+    private static void explain(CommandSender sender, CombatClass c) {
+        sender.sendRichMessage("<gray>" + c.description());
+        sender.sendRichMessage("<gray>Fight with <white>" + c.weapons() + "<gray>. Hold it, sneak and press <white><key:key.swapOffhand><gray> for <gold>"
+                + c.ability() + "<gray> (every " + c.cooldownSeconds() + "s).");
+    }
+
+    private void quest(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendRichMessage("<red>Only players have quests.");
+            return;
+        }
+        switch (args.length < 2 ? "" : args[1].toLowerCase(Locale.ROOT)) {
+            case "accept" -> quests.accept(player);
+            case "abandon" -> quests.abandon(player);
+            default -> quests.show(player);
+        }
+    }
+
+    /** {@code /rpg spawn <monster> [level]}, for admins. */
+    private void spawn(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("rpg.admin") || !(sender instanceof Player player)) {
+            sender.sendRichMessage("<red>You don't have permission.");
+            return;
+        }
+        MonsterKind kind = args.length < 2 ? null : MonsterKind.byId(args[1]).orElse(null);
+        int level = 1;
+        try {
+            level = args.length < 3 ? 1 : Integer.parseInt(args[2]);
+        } catch (NumberFormatException e) {
+            kind = null;
+        }
+        if (kind == null) {
+            sender.sendRichMessage("<red>Usage: /rpg spawn <white>" + String.join("|", kinds()) + "<red> [level]");
+            return;
+        }
+        monsters.spawn(kind, player.getLocation().add(player.getLocation().getDirection().setY(0).multiply(6)), level);
+        sender.sendRichMessage("<green>Spawned " + kind.displayName() + ".");
+    }
+
+    /** {@code /rpg lair [kind]}: where the nearest one is, for admins. */
+    private void lair(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("rpg.admin") || !(sender instanceof Player player)) {
+            sender.sendRichMessage("<red>You don't have permission.");
+            return;
+        }
+        for (LairKind kind : LairKind.values()) {
+            if (args.length >= 2 && !kind.id().equalsIgnoreCase(args[1])) {
+                continue;
+            }
+            sender.sendRichMessage("<gold>" + kind.displayName() + ": <white>" + lairs.nearest(player.getLocation(), kind::equals)
+                    .map(at -> at.getBlockX() + ", " + at.getBlockZ() + " <gray>" + QuestDesk.way(player.getLocation(), at)
+                            + (lairs.standing(at) ? "" : " (not built yet, so it may move)")).orElse("none near"));
+        }
+    }
+
+    private static List<String> kinds() {
+        return java.util.Arrays.stream(MonsterKind.values()).map(MonsterKind::id).toList();
     }
 
     private void bake(CommandSender sender) {
@@ -468,9 +567,9 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     }
 
     private void help(CommandSender sender) {
-        sender.sendRichMessage("<gold>GrassRPG <gray>— <white>balance<gray>, <white>pay<gray>, <white>skills<gray>, <white>rep<gray>, <white>job<gray>, <white>recipes<gray>, <white>craft <id><gray>, <white>bake");
+        sender.sendRichMessage("<gold>GrassRPG <gray>— <white>balance<gray>, <white>pay<gray>, <white>skills<gray>, <white>rep<gray>, <white>job<gray>, <white>quest<gray>, <white>recipes<gray>, <white>craft <id><gray>, <white>bake");
         if (sender.hasPermission("rpg.admin")) {
-            sender.sendRichMessage("<dark_gray>admin: /rpg give <amount>, /rpg addxp <skill> <amount>, /rpg npc spawn|talker|merchant, /rpg dummy spawn, /rpg shop");
+            sender.sendRichMessage("<dark_gray>admin: /rpg give <amount>, /rpg addxp <skill> <amount>, /rpg npc spawn|talker|merchant, /rpg dummy spawn, /rpg shop, /rpg spawn <monster> [level], /rpg lair");
         }
     }
 
@@ -503,13 +602,15 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> subs = new ArrayList<>(List.of("balance", "pay", "skills", "rep", "job", "recipes", "craft", "bake", "worth", "leave"));
+            List<String> subs = new ArrayList<>(List.of("balance", "pay", "skills", "rep", "job", "quest", "recipes", "craft", "bake", "worth", "leave"));
             if (sender.hasPermission("rpg.admin")) {
                 subs.add("give");
                 subs.add("addxp");
                 subs.add("npc");
                 subs.add("dummy");
                 subs.add("shop");
+                subs.add("spawn");
+                subs.add("lair");
             }
             return prefix(subs, args[0]);
         }
@@ -528,6 +629,12 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
                 names.add(p.getName());
             }
             return prefix(names, args[1]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("quest")) {
+            return prefix(List.of("accept", "abandon"), args[1]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("spawn") && sender.hasPermission("rpg.admin")) {
+            return prefix(kinds(), args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("job")) {
             return prefix(new ArrayList<>(List.of("list", "join", "leave")), args[1]);

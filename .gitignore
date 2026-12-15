@@ -7,3 +7,4 @@ target/
 run/
 server/
 dist/
+__pycache__/
