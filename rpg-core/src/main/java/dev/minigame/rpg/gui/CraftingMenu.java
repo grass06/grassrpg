@@ -58,10 +58,6 @@ public final class CraftingMenu implements RpgMenu {
     private void populate() {
         inventory.clear();
         slotToRecipe.clear();
-        ItemStack filler = pane();
-        for (int i = 0; i < inventory.getSize(); i++) {
-            inventory.setItem(i, filler);
-        }
         int level = currentLevel();
         for (int i = 0; i < recipes.size() && i < RECIPE_SLOTS.length; i++) {
             Recipe recipe = recipes.get(i);
@@ -104,14 +100,6 @@ public final class CraftingMenu implements RpgMenu {
 
     private static Component line(String text, NamedTextColor color) {
         return Component.text(text).color(color).decoration(TextDecoration.ITALIC, false);
-    }
-
-    private static ItemStack pane() {
-        ItemStack pane = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
-        ItemMeta meta = pane.getItemMeta();
-        meta.displayName(Component.text(" "));
-        pane.setItemMeta(meta);
-        return pane;
     }
 
     private static String pretty(String id) {

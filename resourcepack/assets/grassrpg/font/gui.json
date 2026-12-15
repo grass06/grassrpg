@@ -1,48 +1,194 @@
 {
   "providers": [
     {
+      "type": "space",
+      "advances": {
+        "\ue100": -22,
+        "\ue101": -1,
+        "\ue102": -205,
+        "\ue103": -183,
+        "\ue104": 1,
+        "\ue105": 8
+      }
+    },
+    {
       "type": "bitmap",
-      "file": "grassrpg:gui/gui_bakery.png",
-      "ascent": 13,
-      "height": 444,
+      "file": "grassrpg:gui/bakery_0.png",
+      "height": 105,
+      "ascent": 49,
       "chars": [
         "\ue000"
       ]
     },
     {
       "type": "bitmap",
-      "file": "grassrpg:gui/gui_kitchen.png",
-      "ascent": 13,
-      "height": 444,
+      "file": "grassrpg:gui/bakery_1.png",
+      "height": 105,
+      "ascent": 49,
       "chars": [
         "\ue001"
       ]
     },
     {
       "type": "bitmap",
-      "file": "grassrpg:gui/gui_forge.png",
-      "ascent": 13,
-      "height": 444,
+      "file": "grassrpg:gui/bakery_2.png",
+      "height": 105,
+      "ascent": -56,
       "chars": [
         "\ue002"
       ]
     },
     {
       "type": "bitmap",
-      "file": "grassrpg:gui/gui_shop.png",
-      "ascent": 13,
-      "height": 444,
+      "file": "grassrpg:gui/bakery_3.png",
+      "height": 105,
+      "ascent": -56,
       "chars": [
         "\ue003"
       ]
     },
     {
       "type": "bitmap",
-      "file": "grassrpg:gui/gui_generic.png",
-      "ascent": 13,
-      "height": 444,
+      "file": "grassrpg:gui/kitchen_0.png",
+      "height": 105,
+      "ascent": 49,
       "chars": [
         "\ue004"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/kitchen_1.png",
+      "height": 105,
+      "ascent": 49,
+      "chars": [
+        "\ue005"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/kitchen_2.png",
+      "height": 105,
+      "ascent": -56,
+      "chars": [
+        "\ue006"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/kitchen_3.png",
+      "height": 105,
+      "ascent": -56,
+      "chars": [
+        "\ue007"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/forge_0.png",
+      "height": 105,
+      "ascent": 49,
+      "chars": [
+        "\ue008"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/forge_1.png",
+      "height": 105,
+      "ascent": 49,
+      "chars": [
+        "\ue009"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/forge_2.png",
+      "height": 105,
+      "ascent": -56,
+      "chars": [
+        "\ue00a"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/forge_3.png",
+      "height": 105,
+      "ascent": -56,
+      "chars": [
+        "\ue00b"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/shop_0.png",
+      "height": 123,
+      "ascent": 31,
+      "chars": [
+        "\ue00c"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/shop_1.png",
+      "height": 123,
+      "ascent": 31,
+      "chars": [
+        "\ue00d"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/shop_2.png",
+      "height": 123,
+      "ascent": -92,
+      "chars": [
+        "\ue00e"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/shop_3.png",
+      "height": 123,
+      "ascent": -92,
+      "chars": [
+        "\ue00f"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/generic_0.png",
+      "height": 105,
+      "ascent": 49,
+      "chars": [
+        "\ue010"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/generic_1.png",
+      "height": 105,
+      "ascent": 49,
+      "chars": [
+        "\ue011"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/generic_2.png",
+      "height": 105,
+      "ascent": -56,
+      "chars": [
+        "\ue012"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "grassrpg:gui/generic_3.png",
+      "height": 105,
+      "ascent": -56,
+      "chars": [
+        "\ue013"
       ]
     }
   ]

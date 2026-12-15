@@ -61,7 +61,7 @@ public final class ShopMenu implements RpgMenu {
         this.profile = profile;
         this.market = market;
         this.shops = shops;
-        this.inventory = Bukkit.createInventory(this, 54, GuiFont.shopTitle(shopName));
+        this.inventory = Bukkit.createInventory(this, 54, GuiFont.shopTitle());
     }
 
     public void open(Player player) {
@@ -75,10 +75,6 @@ public final class ShopMenu implements RpgMenu {
         slotToGood.clear();
         if (viewer != null) {
             terms = shops.terms(viewer).orElse(TradeTerms.STANDARD);
-        }
-        ItemStack filler = pane();
-        for (int i = 0; i < inventory.getSize(); i++) {
-            inventory.setItem(i, filler);
         }
         int first = page * GOOD_SLOTS.length;
         for (int i = 0; i < GOOD_SLOTS.length && first + i < goods.size(); i++) {
@@ -329,14 +325,6 @@ public final class ShopMenu implements RpgMenu {
 
     private static Component line(String text, NamedTextColor color) {
         return Component.text(text).color(color).decoration(TextDecoration.ITALIC, false);
-    }
-
-    private static ItemStack pane() {
-        ItemStack pane = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
-        ItemMeta meta = pane.getItemMeta();
-        meta.displayName(Component.text(" "));
-        pane.setItemMeta(meta);
-        return pane;
     }
 
     @Override
