@@ -50,7 +50,7 @@ public final class CraftExecutor {
         CraftResult result = CraftingResolver.resolve(recipe, level, rng);
         Material out = Material.matchMaterial(result.outputItemId());
         if (out != null) {
-            inv.addItem(new ItemStack(out, result.amount()));
+            give(player, new ItemStack(out, result.amount()));
         }
         LevelUp up = profile.skills().addXp(recipe.skillId(), result.xp(), curve);
         player.sendRichMessage("<green>Crafted <white>" + result.amount() + "x " + shortItem(result.outputItemId())
@@ -64,5 +64,11 @@ public final class CraftExecutor {
     public static String shortItem(String itemId) {
         int colon = itemId.indexOf(':');
         return colon >= 0 ? itemId.substring(colon + 1) : itemId;
+    }
+
+    /** Puts an item in the player's inventory, or at their feet if it's full. */
+    private static void give(Player player, ItemStack item) {
+        player.getInventory().addItem(item).values()
+                .forEach(left -> player.getWorld().dropItem(player.getLocation(), left));
     }
 }

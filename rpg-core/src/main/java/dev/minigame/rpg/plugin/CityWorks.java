@@ -18,6 +18,9 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -64,6 +67,8 @@ public final class CityWorks {
     private final KingdomService kingdoms;
     private final ClaimMap claims;
     private final Map<String, Job> jobs = new LinkedHashMap<>();
+    /** Where the unfinished work is noted. */
+    private Path file;
 
     public CityWorks(KingdomService kingdoms, ClaimMap claims) {
         this.kingdoms = kingdoms;
@@ -129,6 +134,7 @@ public final class CityWorks {
             job.again = true;
         } else {
             jobs.put(key(k.id(), c.name()), new Job(k.id(), c.name()));
+            remember();
         }
     }
 
@@ -136,9 +142,43 @@ public final class CityWorks {
         return kingdom + "/" + city.toLowerCase(Locale.ROOT);
     }
 
+    /** Writes down which cities are still being worked on, for after a restart or a crash. */
+    private void remember() {
+        if (file == null) {
+            return;
+        }
+        try {
+            if (jobs.isEmpty()) {
+                Files.deleteIfExists(file);
+            } else {
+                Files.write(file, jobs.values().stream().map(j -> j.kingdom + "/" + j.city).toList());
+            }
+        } catch (IOException e) {
+            Bukkit.getLogger().log(Level.WARNING, "Could not note the unfinished cities", e);
+        }
+    }
+
+    /** Sends the builders back to whatever they were doing when the server stopped. */
+    void resume(Path from) {
+        file = from;
+        if (!Files.exists(file)) {
+            return;
+        }
+        try {
+            for (String line : Files.readAllLines(file)) {
+                String[] parts = line.split("/", 2);
+                if (parts.length == 2) {
+                    kingdoms.byId(UUID.fromString(parts[0])).ifPresent(k -> k.city(parts[1]).ifPresent(c -> start(k, c)));
+                }
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            Bukkit.getLogger().log(Level.WARNING, "Could not read the unfinished cities", e);
+        }
+    }
+
     /** Runs every tick. */
     public void tick() {
-        jobs.values().removeIf(job -> {
+        boolean done = jobs.values().removeIf(job -> {
             try {
                 return step(job);
             } catch (RuntimeException e) {
@@ -146,6 +186,9 @@ public final class CityWorks {
                 return true;
             }
         });
+        if (done) {
+            remember();
+        }
     }
 
     /** Does a tick's work; true when the job is over. */

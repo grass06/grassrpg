@@ -6,6 +6,7 @@ import dev.minigame.rpg.dialogue.DialogueService;
 import dev.minigame.rpg.dialogue.NpcPersona;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -26,6 +27,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ConversationManager implements Listener {
 
     private static final long IDLE_TIMEOUT_MS = 90_000L;
+    /** Blocks a player can wander off before it counts as leaving. */
+    private static final double EARSHOT = 10;
 
     private final Plugin plugin;
     private final DialogueService dialogue;
@@ -50,8 +53,11 @@ public final class ConversationManager implements Listener {
         final UUID npcId;
         final ConversationHistory history;
         volatile long lastActivity;
+        /** Where the player stood when it began; the NPC stays put until it ends. */
+        final Location place;
 
-        Session(NpcPersona persona, UUID npcId, int historyTurns) {
+        Session(NpcPersona persona, UUID npcId, int historyTurns, Location place) {
+            this.place = place;
             this.persona = persona;
             this.npcId = npcId;
             this.history = new ConversationHistory(historyTurns);
@@ -84,7 +90,7 @@ public final class ConversationManager implements Listener {
 
     /** Begin a conversation with a specific NPC, which holds still until it ends. */
     public void start(Player player, NpcPersona persona, UUID npcId) {
-        sessions.put(player.getUniqueId(), new Session(persona, npcId, historyTurns));
+        sessions.put(player.getUniqueId(), new Session(persona, npcId, historyTurns, player.getLocation()));
         player.sendRichMessage("<gray><i>You strike up a conversation with <white>" + persona.name()
                 + "<gray>, the " + persona.role() + ". Just type to talk — say <white>bye<gray> to leave.");
     }
@@ -138,6 +144,12 @@ public final class ConversationManager implements Listener {
     public void tickTimeouts() {
         long now = System.currentTimeMillis();
         sessions.forEach((id, session) -> {
+            Player who = plugin.getServer().getPlayer(id);
+            if (who != null && (who.getWorld() != session.place.getWorld()
+                    || who.getLocation().distance(session.place) > EARSHOT)) {
+                end(who);
+                return;
+            }
             if (now - session.lastActivity > IDLE_TIMEOUT_MS) {
                 sessions.remove(id);
                 Player p = plugin.getServer().getPlayer(id);

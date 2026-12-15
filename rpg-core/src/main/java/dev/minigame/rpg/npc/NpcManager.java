@@ -1,5 +1,6 @@
 package dev.minigame.rpg.npc;
 
+import dev.minigame.rpg.gui.CraftingMenu;
 import dev.minigame.rpg.life.Anchors;
 import dev.minigame.rpg.life.CityRoster;
 import dev.minigame.rpg.life.DailyRoutine;
@@ -10,12 +11,10 @@ import dev.minigame.rpg.life.TimeBlock;
 import dev.minigame.rpg.life.Walker;
 import dev.minigame.rpg.life.Routines;
 import dev.minigame.rpg.life.Village;
-import dev.minigame.rpg.job.Baker;
 import dev.minigame.rpg.job.Job;
 import dev.minigame.rpg.job.Jobs;
 import dev.minigame.rpg.profile.PlayerProfile;
 import dev.minigame.rpg.profile.ProfileService;
-import dev.minigame.rpg.skill.LevelUp;
 import dev.minigame.rpg.skill.XpCurve;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -79,6 +78,8 @@ public final class NpcManager {
     /** A guard's reach, and the ticks between two blows. */
     private static final double REACH = 2.6;
     private static final int BLOW_PERIOD = 14;
+    /** Ticks a guard tries to get to a monster before going back to their post. */
+    private static final int PATIENCE = 20 * 20;
     /** NPCs standing still look at players within this many blocks. */
     private static final double LOOK_RADIUS = 6.0;
     /** How often (ticks) standing NPCs re-aim their gaze. */
@@ -105,6 +106,8 @@ public final class NpcManager {
         /** A monster this guard is after, or null. */
         LivingEntity prey;
         int nextBlow;
+        /** When this guard gives up on the monster, unless they get to hit it first. */
+        int patience;
 
         Resident(UUID identityId, String name, Figure figure, Anchors anchors, Point at) {
             this.identityId = identityId;
@@ -323,7 +326,7 @@ public final class NpcManager {
         for (Resident r : residents.values()) {
             World world = r.figure.body().getWorld();
             if (r.prey != null) {
-                if (r.prey.isValid() && !r.prey.isDead() && r.prey.getWorld() == world) {
+                if (r.prey.isValid() && !r.prey.isDead() && r.prey.getWorld() == world && tick < r.patience) {
                     Point to = toPoint(r.prey.getLocation());
                     setStatus(r, "fighting");
                     r.goal = to;
@@ -411,6 +414,7 @@ public final class NpcManager {
         Resident r = residents.get(identityId);
         if (r != null && r.prey == null) {
             r.prey = monster;
+            r.patience = tick + PATIENCE;
         }
     }
 
@@ -424,6 +428,7 @@ public final class NpcManager {
         body.lookAt(r.prey.getEyeLocation(), LookAnchor.EYES);
         if (tick >= r.nextBlow) {
             r.nextBlow = tick + BLOW_PERIOD;
+            r.patience = tick + PATIENCE;
             body.swingMainHand();
             body.getWorld().playSound(body.getLocation(), Sound.ENTITY_PLAYER_ATTACK_STRONG, 0.8f, 1f);
             // A share of its health, so guards stay a match for the monsters around their city.
@@ -564,15 +569,7 @@ public final class NpcManager {
             player.sendRichMessage("<yellow>The baker says: <gray>\"Come back when you're a baker — <white>/rpg job join baker<gray>.\"");
             return true;
         }
-        int level = profile.skills().get(Baker.SKILL).level(curve);
-        Baker.BakeResult result = Baker.bake(level);
-        player.getInventory().addItem(new ItemStack(Material.BREAD, result.loaves()));
-        LevelUp up = profile.skills().addXp(Baker.SKILL, result.xp(), curve);
-        player.sendRichMessage("<green>You baked <white>" + result.loaves() + " bread<green> with the baker (+"
-                + result.xp() + " xp).");
-        if (up.leveledUp()) {
-            player.sendRichMessage("<gold>Baking leveled up to <yellow>" + up.toLevel() + "<gold>!");
-        }
+        new CraftingMenu(profile, curve, job.skillId()).open(player);
         return true;
     }
 }

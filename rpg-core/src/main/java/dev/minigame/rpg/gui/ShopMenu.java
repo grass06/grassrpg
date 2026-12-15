@@ -61,7 +61,7 @@ public final class ShopMenu implements RpgMenu {
         this.profile = profile;
         this.market = market;
         this.shops = shops;
-        this.inventory = Bukkit.createInventory(this, 54, GuiFont.shopTitle());
+        this.inventory = Bukkit.createInventory(this, 54, GuiFont.plain(profile.playerId()) ? Component.text("Shop") : GuiFont.shopTitle());
     }
 
     public void open(Player player) {

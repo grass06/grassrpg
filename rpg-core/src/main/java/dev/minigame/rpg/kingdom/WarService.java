@@ -3,6 +3,7 @@ package dev.minigame.rpg.kingdom;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -25,6 +26,8 @@ public final class WarService {
     public static final int FOUNDER_KILL_POINTS = 3;
 
     private final Map<UUID, War> byId = new ConcurrentHashMap<>();
+    /** By war, the kingdom that last offered a truce. */
+    private final Map<UUID, UUID> truces = new HashMap<>();
 
     /** A scored kill: the war, the points it earned, and whether it decided the war. */
     public record KillResult(War war, UUID scorer, int points, boolean decided) {
@@ -80,6 +83,42 @@ public final class WarService {
 
     public synchronized void activate(UUID warId) {
         require(warId).activate();
+    }
+
+    /** {@code kingdom} takes up the challenge, which only the side it was declared on can do. */
+    public synchronized void accept(UUID warId, UUID kingdom) {
+        War w = require(warId);
+        if (!w.defender().equals(kingdom)) {
+            throw new IllegalStateException("you declared this war, so it's up to them to accept it");
+        }
+        w.activate();
+    }
+
+    /**
+     * {@code kingdom} wants peace. A war that was never accepted is over at once; one that's being fought
+     * ends when both sides have asked. Returns true if it's over.
+     */
+    public synchronized boolean offerTruce(UUID warId, UUID kingdom) {
+        War w = require(warId);
+        UUID other = truces.put(warId, kingdom);
+        if (w.state() == WarState.ACTIVE && (other == null || other.equals(kingdom))) {
+            return false;
+        }
+        truces.remove(warId);
+        w.end(WarOutcome.TRUCE);
+        return true;
+    }
+
+    /** Ends every war of a kingdom that isn't among {@code existing}; returns how many. */
+    public synchronized int endAllExcept(Collection<UUID> existing) {
+        int ended = 0;
+        for (War w : byId.values()) {
+            if (w.isOngoing() && !(existing.contains(w.attacker()) && existing.contains(w.defender()))) {
+                w.end(WarOutcome.TRUCE);
+                ended++;
+            }
+        }
+        return ended;
     }
 
     public synchronized void end(UUID warId, WarOutcome outcome) {

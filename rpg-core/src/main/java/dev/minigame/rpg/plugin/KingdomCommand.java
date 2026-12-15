@@ -43,6 +43,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     /** Chunks claimed in each direction from the player: 2 makes a 5x5 square, enough for a new city. */
     private static final int CLAIM_RADIUS = 2;
 
+    private final SiteFinder finder;
     private final KingdomService kingdoms;
     private final WarService wars;
     private final ClaimMap claims;
@@ -52,7 +53,9 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     private final CityWorks works;
 
     public KingdomCommand(KingdomService kingdoms, WarService wars, ClaimMap claims, TitleService titles,
-                          ProfileService profiles, CityWorks works) {
+                          ProfileService profiles, CityWorks works,
+                          SiteFinder finder) {
+        this.finder = finder;
         this.kingdoms = kingdoms;
         this.wars = wars;
         this.claims = claims;
@@ -94,7 +97,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             case "promote" -> setRank(player, args, Rank.OFFICER);
             case "demote" -> setRank(player, args, Rank.MEMBER);
             case "leave" -> leave(player);
-            case "disband" -> disband(player);
+            case "disband" -> disband(player, args);
             case "list" -> list(player);
             default -> kingdomHelp(player);
         }
@@ -205,7 +208,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                 return;
             }
         }
-        Location site = player.getLocation();
+        Location site = finder.siteFor(player);
         site.setY(Math.floor(site.getY() + 0.2)); // paths and farmland are slightly lower than a full block
         City city = City.founded(name, site.getWorld().getName(), site.getBlockX(), site.getBlockY(), site.getBlockZ());
         if (!capital && !k.treasury().canAfford(City.FOUNDING_COST)) {
@@ -231,6 +234,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                     + ", z " + blocked.z() + "</white> " + blocked.reason() + ". <gray>It needs about "
                     + (castle.x2() - castle.x1() + 1 + 2 * Site.MARGIN) + " x " + (castle.z2() - castle.z1() + 1 + 2 * Site.MARGIN)
                     + " blocks of fairly level ground around you; small bumps, dips and trees are cleared for you.");
+            finder.search(player, k, name, capital);
             return;
         }
         // A city can't be moved, so it's only founded where all of it fits, right up to its wall.
@@ -241,6 +245,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                     + ", z " + trouble.z() + "</white> " + trouble.reason() + ". <gray>A full-grown city with its wall is about <white>"
                     + (2 * layout.reachX(City.MAX_LEVEL) + 1) + " x " + (2 * layout.reachZ(City.MAX_LEVEL) + 1)
                     + "</white> blocks. Slopes and drops are evened out for you, but not mountains, ravines or other people's buildings.");
+            finder.search(player, k, name, capital);
             return;
         }
         if (capital) {
@@ -618,7 +623,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    private void disband(Player player) {
+    private void disband(Player player, String[] args) {
         Optional<Kingdom> k = kingdoms.kingdomOf(player.getUniqueId());
         if (k.isEmpty()) {
             player.sendRichMessage("<gray>You aren't in a kingdom.");
@@ -628,8 +633,22 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             player.sendRichMessage("<red>Only the founder can disband the kingdom.");
             return;
         }
+        if (args.length < 2 || !args[1].equalsIgnoreCase("confirm")) {
+            player.sendRichMessage("<red>This ends <white>" + k.get().name() + "</white> for good: its members, its land and its "
+                    + "cities. The buildings stay, but nobody will live there. "
+                    + "If you're sure: <white>/kingdom disband confirm</white>");
+            return;
+        }
+        tellMembers(k.get(), "<yellow>" + player.getName() + " disbanded the kingdom of <white>" + k.get().name()
+                + "</white>. Its land is free again.");
         kingdoms.disband(k.get().id());
-        player.sendRichMessage("<gray>You disbanded <white>" + k.get().name() + "<gray>. Its land is free again.");
+        wars.endAllExcept(kingdoms.all().stream().map(Kingdom::id).toList());
+        Money treasury = k.get().treasury().balance();
+        if (!treasury.isZero()) {
+            k.get().treasury().withdraw(treasury);
+            profiles.load(player.getUniqueId(), player.getName()).purse().deposit(treasury);
+            player.sendRichMessage("<gray>The <yellow>" + treasury + "</yellow> in the treasury is now yours.");
+        }
     }
 
     private void list(Player player) {
@@ -678,7 +697,10 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         }
         try {
             wars.declare(mine.id(), other.id());
-            player.sendRichMessage("<red>" + mine.name() + " has declared war on <white>" + other.name() + "<red>!");
+            tellMembers(mine, "<red>" + mine.name() + " has declared war on <white>" + other.name()
+                    + "</white>! It begins if they accept.");
+            tellMembers(other, "<red><white>" + mine.name() + "</white> has declared war on you! Your officers can <white>/war accept "
+                    + mine.name() + "</white>, or turn it down with <white>/war end " + mine.name() + "</white>.");
         } catch (IllegalArgumentException | IllegalStateException e) {
             player.sendRichMessage("<red>" + e.getMessage());
         }
@@ -699,8 +721,11 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             return;
         }
         try {
-            wars.activate(war.get().id());
-            player.sendRichMessage("<red>The war with <white>" + other.name() + "<red> is now active.");
+            wars.accept(war.get().id(), mine.id());
+            for (Kingdom side : new Kingdom[] {mine, other}) {
+                tellMembers(side, "<red>The war between <white>" + other.name() + "</white> and <white>" + mine.name()
+                        + "</white> has begun!");
+            }
         } catch (IllegalStateException e) {
             player.sendRichMessage("<red>" + e.getMessage());
         }
@@ -720,9 +745,17 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             player.sendRichMessage("<gray>You aren't at war with them.");
             return;
         }
-        wars.end(war.get().id(), WarOutcome.TRUCE);
-        player.sendRichMessage("<green>A truce ends the war between <white>" + mine.name() + "<green> and <white>"
-                + other.name() + "<green>.");
+        if (!wars.offerTruce(war.get().id(), mine.id())) {
+            tellMembers(mine, "<yellow>You offered <white>" + other.name()
+                    + "</white> a truce. The war goes on until they agree.");
+            tellMembers(other, "<yellow><white>" + mine.name() + "</white> offers a truce. Agree with <white>/war end "
+                    + mine.name() + "</white>.");
+            return;
+        }
+        for (Kingdom side : new Kingdom[] {mine, other}) {
+            tellMembers(side, "<green>There is peace between <white>" + mine.name() + "</white> and <white>"
+                    + other.name() + "</white>.");
+        }
     }
 
     private void warSurrender(Player player, String[] args) {

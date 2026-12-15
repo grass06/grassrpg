@@ -3,6 +3,7 @@ package dev.minigame.rpg.monster;
 import dev.minigame.rpg.npc.Mannequins;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -248,6 +249,19 @@ public final class Monsters {
                 .append(Component.text(" " + (int) Math.ceil(e.getHealth()) + "/" + (int) Math.ceil(max == null ? e.getHealth() : max.getValue()), NamedTextColor.RED));
     }
 
+    /** A monster's name and level, for telling people about it. */
+    Component name(LivingEntity e) {
+        MonsterKind kind = kind(e).orElse(null);
+        if (kind != null && kind.isBoss()) {
+            return Component.text(kind.displayName());
+        }
+        boolean own = kind == null && e.customName() != null && !labelled.contains(e);
+        Component name = kind != null ? Component.text(kind.displayName())
+                : own ? e.customName() : Component.translatable(e.getType().translationKey());
+        return hasLevel(e) ? Component.text("a level " + level(e) + " ").append(name)
+                : own ? name : Component.text("a ").append(name);
+    }
+
     /** Runs every tick. */
     public void tick() {
         tick++;
@@ -309,6 +323,18 @@ public final class Monsters {
         }
         labelled.stream().filter(m -> !seen.contains(m)).forEach(Monsters::unname);
         labelled = seen;
+    }
+
+    /**
+     * Takes our label off a monster we aren't showing one on: the server went down, or it turned into
+     * something else, while the label was up.
+     */
+    void cleanse(LivingEntity m) {
+        Component name = m.customName();
+        if (name != null && !isOwn(m) && !labelled.contains(m)
+                && PlainTextComponentSerializer.plainText().serialize(name).matches("Lv \\d+ .* \\d+/\\d+")) {
+            unname(m);
+        }
     }
 
     private static void unname(LivingEntity m) {

@@ -71,6 +71,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private dev.minigame.rpg.monster.Monsters monsters;
     private dev.minigame.rpg.monster.Lairs lairs;
     private QuestDesk quests;
+    private boolean lairsLoaded;
     private BukkitTask autosaveTask;
     private BukkitTask animationTask;
     private BukkitTask dummyTask;
@@ -108,8 +109,20 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             worldStore.load(kingdoms, claims, wars, titles, reputation);
             getLogger().info("Loaded " + kingdoms.count() + " kingdom(s) from storage.");
             worldStore.loadMarket(market);
+            int orphans = wars.endAllExcept(kingdoms.all().stream().map(dev.minigame.rpg.kingdom.Kingdom::id).toList());
+            if (orphans > 0) {
+                getLogger().info("Ended " + orphans + " war(s) with kingdoms that no longer exist.");
+            }
         } catch (RuntimeException e) {
-            getLogger().severe("Could not load world state (continuing with an empty world): " + e.getMessage());
+            // Going on would save an empty world over everyone's kingdoms.
+            getLogger().log(java.util.logging.Level.SEVERE, "Could not load the kingdoms from world.db. GrassRPG is turning "
+                    + "itself off so that nothing in it is lost.", e);
+            if (worldStore != null) {
+                worldStore.close();
+                worldStore = null;
+            }
+            getServer().getPluginManager().disablePlugin(this);
+            return;
         }
 
         // NPC dialogue: Groq (or any OpenAI-compatible endpoint) when configured, local fallback otherwise.
@@ -129,6 +142,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         npcs.despawnAll(getServer().getWorlds());
         dummies.despawnAll(getServer().getWorlds());
 
+        getServer().getPluginManager().registerEvents(new NpcGuardian(), this);
         getServer().getPluginManager().registerEvents(this, this);
         // In case of a /reload with players already online.
         for (Player p : getServer().getOnlinePlayers()) {
@@ -147,7 +161,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
 
         getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars), this);
         CityWorks cityWorks = new CityWorks(kingdoms, claims);
-        KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles, profiles, cityWorks);
+        cityWorks.resume(getDataFolder().toPath().resolve("unfinished-cities.txt"));
+        KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles, profiles, cityWorks,
+                new SiteFinder(this, cityWorks, kingdoms));
         for (String name : new String[] {"kingdom", "war"}) {
             var cmd = getCommand(name);
             if (cmd != null) {
@@ -169,7 +185,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         CityPeople cityPeople = new CityPeople(kingdoms, npcs, monsters);
         getServer().getScheduler().runTaskTimer(this, cityPeople::tick, CityPeople.PERIOD, CityPeople.PERIOD);
         conversationTimeoutTask = getServer().getScheduler()
-                .runTaskTimer(this, conversations::tickTimeouts, 20L * 10L, 20L * 10L);
+                .runTaskTimer(this, conversations::tickTimeouts, 20L, 20L);
         // Prices drift back toward base once a minute, so a rush on bread fades over ~an hour.
         marketTask = getServer().getScheduler()
                 .runTaskTimer(this, market::decayTick, 20L * 60L, 20L * 60L);
@@ -202,6 +218,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         if (worldStore != null) {
             try {
                 lairs.restore(worldStore.loadLairs());
+                lairsLoaded = true;
             } catch (RuntimeException e) {
                 getLogger().severe("Could not load the lairs: " + e.getMessage());
             }
@@ -292,14 +309,23 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     /** Persist everything — player profiles and world state. Safe to call from any thread. */
     private void saveState() {
         if (profiles != null) {
-            profiles.saveAll();
+            save("player profiles", profiles::saveAll);
         }
         if (worldStore != null) {
-            worldStore.save(kingdoms, claims, wars, titles, reputation);
-            worldStore.saveMarket(market);
-            if (lairs != null) {
-                worldStore.saveLairs(lairs.snapshot());
+            save("kingdoms", () -> worldStore.save(kingdoms, claims, wars, titles, reputation));
+            save("market", () -> worldStore.saveMarket(market));
+            if (lairsLoaded) {
+                save("lairs", () -> worldStore.saveLairs(lairs.snapshot()));
             }
+        }
+    }
+
+    /** One thing failing to save must not keep the rest from being saved. */
+    private void save(String what, Runnable how) {
+        try {
+            how.run();
+        } catch (RuntimeException e) {
+            getLogger().log(java.util.logging.Level.SEVERE, "Could not save the " + what, e);
         }
     }
 
@@ -374,7 +400,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         quests.forget(id);
-        getServer().getScheduler().runTaskAsynchronously(this, () -> profiles.unload(id));
+        getServer().getScheduler().runTaskAsynchronously(this, () -> profiles.unload(id, () -> getServer().getPlayer(id) != null));
     }
 
     public ProfileService profiles() {

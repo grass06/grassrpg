@@ -51,7 +51,7 @@ public final class CraftingMenu implements RpgMenu {
         this.curve = curve;
         this.skillId = skillId;
         this.recipes = new ArrayList<>(Recipes.forSkill(skillId));
-        this.inventory = Bukkit.createInventory(this, 27, GuiFont.craftingTitle(skillId));
+        this.inventory = Bukkit.createInventory(this, 27, GuiFont.plain(profile.playerId()) ? Component.text("Crafting") : GuiFont.craftingTitle(skillId));
         populate();
     }
 

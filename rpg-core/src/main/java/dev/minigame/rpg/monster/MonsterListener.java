@@ -1,5 +1,6 @@
 package dev.minigame.rpg.monster;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.AbstractArrow;
@@ -27,6 +28,7 @@ import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityTameEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
@@ -71,7 +73,12 @@ public final class MonsterListener implements Listener {
 
     @EventHandler
     public void onLoad(EntitiesLoadEvent e) {
-        e.getEntities().forEach(this::adopt);
+        for (Entity who : e.getEntities()) {
+            if (who instanceof LivingEntity living) {
+                monsters.cleanse(living);
+            }
+            adopt(who);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -169,6 +176,19 @@ public final class MonsterListener implements Listener {
         }
     }
 
+    /** Says who did it by name and level, not by the label above their head or the mob they're made of. */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onPlayerDeath(PlayerDeathEvent e) {
+        var source = e.getDamageSource();
+        if (e.deathMessage() == null || !(source.getCausingEntity() instanceof LivingEntity by) || !monsters.isMonster(by)) {
+            return;
+        }
+        var last = e.getPlayer().getLastDamageCause();
+        String how = source.getDirectEntity() instanceof Projectile ? " was shot by "
+                : last != null && last.getCause() == DamageCause.ENTITY_EXPLOSION ? " was blown up by " : " was slain by ";
+        e.deathMessage(e.getPlayer().displayName().append(Component.text(how)).append(monsters.name(by)));
+    }
+
     @EventHandler(priority = EventPriority.LOW)
     public void onDeath(EntityDeathEvent e) {
         if (monsters.isBody(e.getEntity())) {
@@ -214,6 +234,12 @@ public final class MonsterListener implements Listener {
     public void onTransform(EntityTransformEvent e) {
         if (monsters.isOwn(e.getEntity())) {
             e.setCancelled(true);
+            return;
+        }
+        for (Entity now : e.getTransformedEntities()) {
+            if (now instanceof LivingEntity who) {
+                monsters.cleanse(who);
+            }
         }
     }
 

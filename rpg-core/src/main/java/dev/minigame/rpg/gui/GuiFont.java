@@ -34,6 +34,11 @@ public final class GuiFont {
     private GuiFont() {
     }
 
+    /** True for players on phones and consoles: Geyser gives them these ids, and can't show the pack's font. */
+    static boolean plain(java.util.UUID player) {
+        return player.getMostSignificantBits() == 0;
+    }
+
     /** Title for a production job's crafting screen, chosen by the trained skill. */
     public static Component craftingTitle(String skillId) {
         if (Jobs.BAKER.skillId().equals(skillId)) {

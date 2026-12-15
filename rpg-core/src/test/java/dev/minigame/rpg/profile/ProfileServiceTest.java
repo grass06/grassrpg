@@ -63,4 +63,17 @@ class ProfileServiceTest {
         assertTrue(svc.get(id).isPresent(), "saveAll must not evict");
         assertEquals(Money.ofCopper(42), repo.find(id).orElseThrow().purse().balance());
     }
+
+    @Test
+    void someoneWhoIsBackAlreadyKeepsTheirProfile() {
+        InMemoryProfileRepository repo = new InMemoryProfileRepository();
+        ProfileService svc = new ProfileService(repo);
+        UUID id = UUID.randomUUID();
+        PlayerProfile p = svc.load(id, "Ada");
+        p.purse().deposit(Money.ofCopper(7));
+        svc.unload(id, () -> true);
+
+        assertSame(p, svc.get(id).orElseThrow());
+        assertEquals(Money.ofCopper(7), repo.find(id).orElseThrow().purse().balance());
+    }
 }

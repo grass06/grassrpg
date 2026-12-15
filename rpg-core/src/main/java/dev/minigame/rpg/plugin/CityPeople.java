@@ -158,7 +158,7 @@ final class CityPeople {
         }
         List<LivingEntity> intruders = new ArrayList<>();
         for (Entity e : world.getNearbyEntities(new Location(world, c.x(), c.y() + 8, c.z()), GUARDED, 24, GUARDED, monsters::isMonster)) {
-            if (e instanceof LivingEntity m && !m.isDead() && !(m instanceof Flying)) {
+            if (e instanceof LivingEntity m && !m.isDead() && !(m instanceof Flying) && above(m, c)) {
                 intruders.add(m);
             }
         }
@@ -166,6 +166,11 @@ final class CityPeople {
             intruders.stream().min(Comparator.comparingDouble(m -> m.getLocation().distanceSquared(guard.getLocation())))
                     .ifPresent(m -> npcs.defend(who.get(guard), m));
         }
+    }
+
+    /** False for monsters in caves under the city, which guards can't get to. */
+    private static boolean above(LivingEntity m, City c) {
+        return m.getLocation().getBlock().getLightFromSky() > 3 || m.getLocation().getY() >= c.y() - 1;
     }
 
     private static boolean loaded(World world, City c, Place place) {

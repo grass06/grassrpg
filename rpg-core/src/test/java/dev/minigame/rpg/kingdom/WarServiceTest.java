@@ -86,4 +86,35 @@ class WarServiceTest {
         svc.end(ab.id(), WarOutcome.DEFENDER_VICTORY);
         assertEquals(1, svc.ongoingWarsOf(a).size(), "ended war drops off");
     }
+
+    @Test
+    void onlyTheDefenderAcceptsAndPeaceTakesBoth() {
+        WarService wars = new WarService();
+        java.util.UUID a = java.util.UUID.randomUUID();
+        java.util.UUID b = java.util.UUID.randomUUID();
+        War war = wars.declare(a, b);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> wars.accept(war.id(), a));
+        wars.accept(war.id(), b);
+        org.junit.jupiter.api.Assertions.assertFalse(wars.offerTruce(war.id(), a));
+        org.junit.jupiter.api.Assertions.assertFalse(wars.offerTruce(war.id(), a), "asking twice isn't agreement");
+        org.junit.jupiter.api.Assertions.assertTrue(war.isOngoing());
+        org.junit.jupiter.api.Assertions.assertTrue(wars.offerTruce(war.id(), b));
+        org.junit.jupiter.api.Assertions.assertFalse(war.isOngoing());
+
+        War declined = wars.declare(a, b);
+        org.junit.jupiter.api.Assertions.assertTrue(wars.offerTruce(declined.id(), b));
+    }
+
+    @Test
+    void warsEndWithTheirKingdoms() {
+        WarService wars = new WarService();
+        java.util.UUID a = java.util.UUID.randomUUID();
+        java.util.UUID b = java.util.UUID.randomUUID();
+        java.util.UUID c = java.util.UUID.randomUUID();
+        War gone = wars.declare(a, b);
+        War kept = wars.declare(a, c);
+        org.junit.jupiter.api.Assertions.assertEquals(1, wars.endAllExcept(java.util.List.of(a, c)));
+        org.junit.jupiter.api.Assertions.assertFalse(gone.isOngoing());
+        org.junit.jupiter.api.Assertions.assertTrue(kept.isOngoing());
+    }
 }

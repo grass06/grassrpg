@@ -13,7 +13,6 @@ import dev.minigame.rpg.gui.CraftExecutor;
 import dev.minigame.rpg.gui.CraftingMenu;
 import dev.minigame.rpg.reputation.ReputationService;
 import dev.minigame.rpg.reputation.ReputationTier;
-import dev.minigame.rpg.job.Baker;
 import dev.minigame.rpg.job.Job;
 import dev.minigame.rpg.job.Jobs;
 import dev.minigame.rpg.monster.LairMap.LairKind;
@@ -351,15 +350,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             sender.sendRichMessage("<red>You need to be a baker first: <white>/rpg job join baker");
             return;
         }
-        int level = profile.skills().get(Baker.SKILL).level(curve);
-        Baker.BakeResult result = Baker.bake(level);
-        player.getInventory().addItem(new ItemStack(Material.BREAD, result.loaves()));
-        LevelUp up = profile.skills().addXp(Baker.SKILL, result.xp(), curve);
-        sender.sendRichMessage("<green>You baked <white>" + result.loaves() + " bread<green> (+"
-                + result.xp() + " baking xp).");
-        if (up.leveledUp()) {
-            sender.sendRichMessage("<gold>Baking leveled up to <yellow>" + up.toLevel() + "<gold>!");
-        }
+        new CraftingMenu(profile, curve, job.skillId()).open(player);
     }
 
     private void recipes(CommandSender sender) {
@@ -589,7 +580,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
                 return null;
             }
             return amount;
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | ArithmeticException e) {
             sender.sendRichMessage("<red>Not a valid amount: <white>" + text + "<red>. Try <white>1g 20s 5c<red>.");
             return null;
         }
