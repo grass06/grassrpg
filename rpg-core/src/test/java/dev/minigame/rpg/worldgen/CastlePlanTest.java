@@ -1,6 +1,6 @@
 package dev.minigame.rpg.worldgen;
 
-import dev.minigame.rpg.kingdom.Capital;
+import dev.minigame.rpg.kingdom.City;
 import dev.minigame.rpg.worldgen.CastlePlan.Part;
 import dev.minigame.rpg.worldgen.CastlePlan.Pos;
 import org.junit.jupiter.api.Test;
@@ -15,7 +15,7 @@ class CastlePlanTest {
     @Test
     void everyLevelIsBiggerInEveryDirectionAndKeepsItsCharacter() {
         for (long seed = 0; seed < 100; seed++) {
-            for (int level = 2; level <= Capital.MAX_LEVEL; level++) {
+            for (int level = 2; level <= City.MAX_LEVEL; level++) {
                 Blueprint small = KingdomGenerator.forLevel(seed, level - 1);
                 Blueprint big = KingdomGenerator.forLevel(seed, level);
                 assertTrue(big.halfWidth() >= small.halfWidth() + 3, "new towers must clear the old ones");
@@ -31,7 +31,7 @@ class CastlePlanTest {
     @Test
     void theLargestCapitalFitsOnOneClaim() {
         for (long seed = 0; seed < 500; seed++) {
-            Blueprint bp = KingdomGenerator.forLevel(seed, Capital.MAX_LEVEL);
+            Blueprint bp = KingdomGenerator.forLevel(seed, City.MAX_LEVEL);
             assertTrue(bp.footprintHalfWidth() <= 32 && bp.footprintHalfLength() <= 32, "seed " + seed);
         }
     }
@@ -75,5 +75,26 @@ class CastlePlanTest {
         CastlePlan.Expansion e = CastlePlan.expansion(KingdomGenerator.forLevel(9, 1), KingdomGenerator.forLevel(9, 2));
         assertFalse(e.remove().isEmpty());
         assertTrue(e.remove().values().stream().allMatch(p -> p == Part.WALL || p == Part.ACCENT));
+    }
+
+    @Test
+    void townsShareTheKingdomsMaterialsButVaryInShape() {
+        java.util.Set<String> shapes = new java.util.HashSet<>();
+        for (int x = 0; x < 20; x++) {
+            Blueprint town = KingdomGenerator.forTown(42, x * 100, 7, 2);
+            assertEquals(Palettes.forSeed(42), town.palette());
+            assertEquals(town, KingdomGenerator.forTown(42, x * 100, 7, 2));
+            assertTrue(town.footprintHalfWidth() * 2 < City.MIN_DISTANCE);
+            shapes.add(town.halfWidth() + "x" + town.halfLength() + town.gate() + town.keep());
+        }
+        assertTrue(shapes.size() > 10, shapes.toString());
+    }
+
+    @Test
+    void fullyGrownCitiesAtTheMinimumDistanceNeverTouch() {
+        for (long seed = 0; seed < 500; seed++) {
+            Blueprint bp = KingdomGenerator.forLevel(seed, City.MAX_LEVEL);
+            assertTrue(2 * Math.max(bp.footprintHalfWidth(), bp.footprintHalfLength()) < City.MIN_DISTANCE);
+        }
     }
 }

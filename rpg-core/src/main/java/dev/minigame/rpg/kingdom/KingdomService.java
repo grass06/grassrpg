@@ -32,6 +32,11 @@ public final class KingdomService {
     private static final java.util.regex.Pattern VALID_NAME =
             java.util.regex.Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N} '_-]{2,23}");
 
+    /** True if {@code name} is safe and sensible for a kingdom or city. */
+    public static boolean isValidName(String name) {
+        return VALID_NAME.matcher(name).matches();
+    }
+
     private final Map<UUID, Kingdom> byId = new ConcurrentHashMap<>();
     private final Map<String, UUID> byName = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> playerKingdom = new ConcurrentHashMap<>();
@@ -61,7 +66,7 @@ public final class KingdomService {
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("a kingdom name must not be blank");
         }
-        if (!VALID_NAME.matcher(trimmed).matches()) {
+        if (!isValidName(trimmed)) {
             throw new IllegalArgumentException("a kingdom name must be 3-24 letters, digits, spaces, ' - or _, "
                     + "starting with a letter or digit");
         }

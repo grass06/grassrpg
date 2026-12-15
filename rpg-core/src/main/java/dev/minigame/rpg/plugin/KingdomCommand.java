@@ -2,8 +2,8 @@ package dev.minigame.rpg.plugin;
 
 import dev.minigame.rpg.economy.InsufficientFundsException;
 import dev.minigame.rpg.economy.Money;
-import dev.minigame.rpg.kingdom.Capital;
 import dev.minigame.rpg.kingdom.ChunkPos;
+import dev.minigame.rpg.kingdom.City;
 import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.Kingdom;
 import dev.minigame.rpg.kingdom.KingdomService;
@@ -82,9 +82,10 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             case "info" -> info(player, args);
             case "claim" -> claim(player);
             case "unclaim" -> unclaim(player);
-            case "build" -> build(player);
+            case "build" -> build(player, args);
             case "donate", "fund", "deposit" -> donate(player, args);
-            case "expand" -> expand(player);
+            case "expand" -> expand(player, args);
+            case "cities", "towns" -> cities(player);
             case "invite" -> invite(player, args);
             case "join", "accept" -> join(player, args);
             case "members" -> members(player);
@@ -139,7 +140,8 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                 + "<gray>  Claims: <white>" + claims.count(k.id()) + " chunks");
         player.sendRichMessage("<gray>Treasury: <yellow>" + k.treasury().balance());
         k.capital().ifPresent(c -> player.sendRichMessage("<gray>Capital: <white>level " + c.level() + "</white> at "
-                + describe(c) + c.nextCost().map(m -> ", next level costs <yellow>" + m).orElse(", fully grown")));
+                + describe(c) + c.nextCost().map(m -> ", next level costs <yellow>" + m + "</yellow>").orElse(", fully grown")
+                + ". Cities: <white>" + k.cities().size() + " of " + k.cityLimit() + "</white>"));
         List<War> active = wars.ongoingWarsOf(k.id());
         if (!active.isEmpty()) {
             player.sendRichMessage("<red>At war: <white>" + active.size() + " ongoing");
@@ -182,32 +184,70 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         player.sendRichMessage("<gray>Released this chunk.");
     }
 
-    /** Founds the kingdom's one capital where the player stands. */
-    private void build(Player player) {
+    /** The first build is the capital; after that, {@code /kingdom build <name>} founds further cities. */
+    private void build(Player player, String[] args) {
         Kingdom k = managedKingdom(player);
         if (k == null) {
             return;
         }
-        if (k.capital().isPresent()) {
-            player.sendRichMessage("<yellow>Your capital already stands at " + describe(k.capital().get())
-                    + ". To make it bigger, put money in with <white>/kingdom donate <amount></white>.");
-            return;
+        boolean capital = k.capital().isEmpty();
+        String name = capital ? k.name() : String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length)).trim();
+        if (!capital) {
+            if (name.isEmpty()) {
+                player.sendRichMessage("<yellow>Your capital already stands at " + describe(k.capital().get())
+                        + ". To found another city here, give it a name: <white>/kingdom build <name></white> (costs <white>"
+                        + City.FOUNDING_COST + "</white> from the treasury).");
+                return;
+            }
+            if (!KingdomService.isValidName(name)) {
+                player.sendRichMessage("<red>A city name must be 3-24 letters, digits, spaces, ' - or _, starting with a letter or digit.");
+                return;
+            }
         }
-        Blueprint bp = KingdomGenerator.forLevel(seed(k), 1);
         Location site = player.getLocation();
         site.setY(Math.floor(site.getY() + 0.2)); // paths and farmland are slightly lower than a full block
+        City city = City.founded(name, site.getWorld().getName(), site.getBlockX(), site.getBlockY(), site.getBlockZ());
+        if (!capital && !k.treasury().canAfford(City.FOUNDING_COST)) {
+            player.sendRichMessage("<red>A new city costs <yellow>" + City.FOUNDING_COST + "</yellow> and the treasury has <yellow>"
+                    + k.treasury().balance() + "</yellow>. Put money in with <white>/kingdom donate <amount></white>.");
+            return;
+        }
+        for (Kingdom other : kingdoms.all()) {
+            for (City c : other.cities()) {
+                if (c.crowds(city.world(), city.x(), city.z())) {
+                    player.sendRichMessage("<red>That's too close to <white>" + c.name() + "</white>. Cities need at least "
+                            + City.MIN_DISTANCE + " blocks between them.");
+                    return;
+                }
+            }
+        }
+        Blueprint bp = capital ? KingdomGenerator.forLevel(seed(k), 1)
+                : KingdomGenerator.forTown(seed(k), city.x(), city.z(), 1);
         String refusal = siteProblem(k, site, null, bp);
         if (refusal != null) {
             player.sendRichMessage(refusal);
             return;
         }
+        if (capital) {
+            k.foundCapital(city);
+        } else {
+            try {
+                k.foundTown(city); // checks the name and the city limit before anything is paid or built
+            } catch (IllegalStateException e) {
+                player.sendRichMessage("<red>" + e.getMessage());
+                return;
+            }
+            k.treasury().withdraw(City.FOUNDING_COST);
+        }
         KingdomBuilder.build(site, bp);
-        Capital capital = Capital.founded(site.getWorld().getName(), site.getBlockX(), site.getBlockY(), site.getBlockZ());
-        k.foundCapital(capital);
-        tellMembers(k, "<gold>The capital of <white>" + k.name() + "</white> now stands at " + describe(capital) + "!");
-        player.sendRichMessage("<gray>The gate is on the " + bp.gate().name().toLowerCase(Locale.ROOT)
-                + " side. It grows when the treasury reaches <yellow>" + capital.nextCost().orElseThrow()
-                + "</yellow>: <white>/kingdom donate <amount></white>.");
+        tellMembers(k, capital
+                ? "<gold>The capital of <white>" + k.name() + "</white> now stands at " + describe(city) + "!"
+                : "<gold><white>" + k.name() + "</white> founded the city of <white>" + name + "</white> at " + describe(city) + "!");
+        String gate = "<gray>The gate is on the " + bp.gate().name().toLowerCase(Locale.ROOT) + " side. ";
+        player.sendRichMessage(capital
+                ? gate + "It grows when the treasury reaches <yellow>" + city.nextCost().orElseThrow()
+                        + "</yellow>: <white>/kingdom donate <amount></white>."
+                : gate + "Grow it with <white>/kingdom expand " + name + "</white>.");
     }
 
     /** Any member can put coins in the treasury; the capital grows as soon as there's enough. */
@@ -251,22 +291,63 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         growCapital(player, k);
     }
 
-    /** Retries an expansion that was paid for but blocked by land or terrain. */
-    private void expand(Player player) {
+    /**
+     * {@code /kingdom expand}: retry a capital expansion that was paid for but blocked by land or terrain.
+     * {@code /kingdom expand <city>}: founder or officers spend treasury money on another city.
+     */
+    private void expand(Player player, String[] args) {
         Kingdom k = kingdoms.kingdomOf(player.getUniqueId()).orElse(null);
         if (k == null) {
             player.sendRichMessage("<red>You aren't in a kingdom.");
-        } else if (k.capital().isEmpty()) {
+            return;
+        }
+        if (k.capital().isEmpty()) {
             player.sendRichMessage("<red>Your kingdom has no capital yet. Build one with <white>/kingdom build</white>.");
-        } else {
+            return;
+        }
+        String name = String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length)).trim();
+        if (name.isEmpty()) {
             growCapital(player, k);
+            return;
+        }
+        Optional<City> city = k.city(name);
+        if (city.isEmpty()) {
+            player.sendRichMessage("<red>Your kingdom has no city by that name. See <white>/kingdom cities</white>.");
+        } else if (city.equals(k.capital())) {
+            growCapital(player, k);
+        } else if (managedKingdom(player) != null) {
+            growTown(player, k, city.get());
+        }
+    }
+
+    private void growTown(Player player, Kingdom k, City town) {
+        Optional<Money> cost = town.nextCost();
+        if (cost.isEmpty()) {
+            player.sendRichMessage("<gray>" + town.name() + " is fully grown.");
+            return;
+        }
+        if (town.level() >= k.capital().orElseThrow().level()) {
+            player.sendRichMessage("<yellow>" + town.name() + " can't outgrow the capital. Expand the capital first.");
+            return;
+        }
+        if (!k.treasury().canAfford(cost.get())) {
+            player.sendRichMessage("<red>Expanding " + town.name() + " costs <yellow>" + cost.get()
+                    + "</yellow> and the treasury has <yellow>" + k.treasury().balance() + "</yellow>.");
+            return;
+        }
+        if (raise(player, k, town, KingdomGenerator.forTown(seed(k), town.x(), town.z(), town.level()),
+                KingdomGenerator.forTown(seed(k), town.x(), town.z(), town.level() + 1))) {
+            k.treasury().withdraw(cost.get());
+            k.expandTown(town.name());
+            tellMembers(k, "<gold>The city of <white>" + town.name() + "</white> has grown to level <white>"
+                    + (town.level() + 1) + "</white>!");
         }
     }
 
     /** Expands the capital as far as the treasury covers; money is only spent on levels actually built. */
     private void growCapital(Player player, Kingdom k) {
         while (true) {
-            Capital capital = k.capital().orElseThrow();
+            City capital = k.capital().orElseThrow();
             Optional<Money> cost = capital.nextCost();
             if (cost.isEmpty()) {
                 player.sendRichMessage("<gray>The capital is fully grown.");
@@ -277,27 +358,53 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                         + " when the treasury reaches <yellow>" + cost.get() + "</yellow>.");
                 return;
             }
-            org.bukkit.World world = org.bukkit.Bukkit.getWorld(capital.world());
-            if (world == null) {
-                player.sendRichMessage("<red>The capital's world isn't loaded.");
+            if (!raise(player, k, capital, KingdomGenerator.forLevel(seed(k), capital.level()),
+                    KingdomGenerator.forLevel(seed(k), capital.level() + 1))) {
                 return;
             }
-            Location site = new Location(world, capital.x(), capital.y(), capital.z());
-            Blueprint from = KingdomGenerator.forLevel(seed(k), capital.level());
-            Blueprint to = KingdomGenerator.forLevel(seed(k), capital.level() + 1);
-            String refusal = siteProblem(k, site, from, to);
-            if (refusal != null) {
-                player.sendRichMessage("<yellow>There's enough money to expand the capital, but the land isn't ready.");
-                player.sendRichMessage(refusal);
-                player.sendRichMessage("<gray>The money stays in the treasury. Fix that, then use "
-                        + "<white>/kingdom expand</white>.");
-                return;
-            }
-            KingdomBuilder.expand(site, from, to);
             k.treasury().withdraw(cost.get());
             k.expandCapital();
             tellMembers(k, "<gold>The capital of <white>" + k.name() + "</white> has grown to level <white>"
-                    + (capital.level() + 1) + "</white>!");
+                    + (capital.level() + 1) + "</white>! It can now support <white>" + k.cityLimit()
+                    + "</white> cities: found one with <white>/kingdom build <name></white>.");
+        }
+    }
+
+    /** Builds a city's next size if the land allows; otherwise explains what's wrong and returns false. */
+    private boolean raise(Player player, Kingdom k, City city, Blueprint from, Blueprint to) {
+        org.bukkit.World world = org.bukkit.Bukkit.getWorld(city.world());
+        if (world == null) {
+            player.sendRichMessage("<red>The world " + city.name() + " is in isn't loaded.");
+            return false;
+        }
+        Location site = new Location(world, city.x(), city.y(), city.z());
+        String refusal = siteProblem(k, site, from, to);
+        if (refusal != null) {
+            player.sendRichMessage("<yellow>There's enough money to expand " + city.name() + ", but the land isn't ready.");
+            player.sendRichMessage(refusal);
+            player.sendRichMessage("<gray>The money stays in the treasury. Fix that, then use <white>/kingdom expand "
+                    + city.name() + "</white>.");
+            return false;
+        }
+        KingdomBuilder.expand(site, from, to);
+        return true;
+    }
+
+    private void cities(Player player) {
+        Kingdom k = kingdoms.kingdomOf(player.getUniqueId()).orElse(null);
+        if (k == null) {
+            player.sendRichMessage("<gray>You aren't in a kingdom.");
+            return;
+        }
+        if (k.capital().isEmpty()) {
+            player.sendRichMessage("<gray>No cities yet. Build your capital with <white>/kingdom build</white>.");
+            return;
+        }
+        player.sendRichMessage("<gold>Cities of <white>" + k.name() + "</white> (" + k.cities().size() + " of " + k.cityLimit() + "):");
+        for (City c : k.cities()) {
+            player.sendRichMessage("<gray> • <white>" + c.name() + "</white>"
+                    + (k.capital().get().equals(c) ? " <gold>[capital]</gold>" : "") + " level " + c.level() + " at " + describe(c)
+                    + c.nextCost().map(m -> ", next level <yellow>" + m + "</yellow>").orElse(", fully grown"));
         }
     }
 
@@ -306,7 +413,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         return k.id().getMostSignificantBits();
     }
 
-    private static String describe(Capital c) {
+    private static String describe(City c) {
         return "<white>" + c.x() + ", " + c.y() + ", " + c.z() + "</white>";
     }
 
@@ -318,7 +425,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         for (int cx = (site.getBlockX() - halfX) >> 4; cx <= (site.getBlockX() + halfX) >> 4; cx++) {
             for (int cz = (site.getBlockZ() - halfZ) >> 4; cz <= (site.getBlockZ() + halfZ) >> 4; cz++) {
                 if (claims.owner(new ChunkPos(world.getName(), cx, cz)).filter(k.id()::equals).isEmpty()) {
-                    return "<red>All of the capital must be on your kingdom's land, and the part around <white>x "
+                    return "<red>All of the city must be on your kingdom's land, and the part around <white>x "
                             + (cx * 16 + 8) + ", z " + (cz * 16 + 8) + "</white> isn't. Claim land with "
                             + "<white>/kingdom claim</white>.";
                 }
@@ -347,7 +454,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             return null;
         }
         SiteSurvey.Spot spot = survey.nearest();
-        return "<red>The ground isn't flat enough. The capital needs a level <white>" + (2 * halfX + 1) + " x "
+        return "<red>The ground isn't flat enough. The city needs a level <white>" + (2 * halfX + 1) + " x "
                 + (2 * halfZ + 1) + "</white> area centred on <white>x " + site.getBlockX() + ", z " + site.getBlockZ()
                 + "</white>, with nothing in the way. <gray>" + survey.uneven() + " of " + survey.columns()
                 + " spots are off; the nearest is at <white>x " + spot.x() + ", z " + spot.z() + "</white> ("
@@ -522,7 +629,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     }
 
     private void kingdomHelp(Player player) {
-        player.sendRichMessage("<gold>/kingdom <gray>— <white>found <name><gray>, <white>info [name]<gray>, <white>claim<gray>, <white>unclaim<gray>, <white>build<gray>, <white>donate <amount><gray>, <white>expand<gray>, <white>list<gray>, <white>invite <player><gray>, <white>join [kingdom]<gray>, <white>members<gray>, <white>kick <player><gray>, <white>promote <player><gray>, <white>demote <player><gray>, <white>leave<gray>, <white>disband");
+        player.sendRichMessage("<gold>/kingdom <gray>— <white>found <name><gray>, <white>info [name]<gray>, <white>claim<gray>, <white>unclaim<gray>, <white>build [city]<gray>, <white>donate <amount><gray>, <white>expand [city]<gray>, <white>cities<gray>, <white>list<gray>, <white>invite <player><gray>, <white>join [kingdom]<gray>, <white>members<gray>, <white>kick <player><gray>, <white>promote <player><gray>, <white>demote <player><gray>, <white>leave<gray>, <white>disband");
     }
 
     // -------------------------------------------------------------------- /war
@@ -698,7 +805,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             return List.of();
         }
         if (args.length == 1) {
-            return prefix(List.of("found", "info", "claim", "unclaim", "build", "donate", "expand", "list", "invite", "join",
+            return prefix(List.of("found", "info", "claim", "unclaim", "build", "donate", "expand", "cities", "list", "invite", "join",
                     "members", "kick", "promote", "demote", "leave", "disband"), args[0]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("info")) {
@@ -709,6 +816,8 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                 case "invite" -> prefix(org.bukkit.Bukkit.getOnlinePlayers().stream()
                         .filter(p -> kingdoms.kingdomOf(p.getUniqueId()).isEmpty())
                         .map(p -> p.getName()).toList(), args[1]);
+                case "expand" -> prefix(kingdoms.kingdomOf(player.getUniqueId())
+                        .map(k -> k.cities().stream().map(City::name).toList()).orElse(List.of()), args[1]);
                 case "join" -> prefix(membership.invitesFor(player.getUniqueId()).stream()
                         .flatMap(id -> kingdoms.byId(id).stream()).map(Kingdom::name).toList(), args[1]);
                 case "kick", "promote", "demote" -> prefix(kingdoms.kingdomOf(player.getUniqueId())

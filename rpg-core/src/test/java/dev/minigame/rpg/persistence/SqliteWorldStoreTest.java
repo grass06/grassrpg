@@ -41,8 +41,12 @@ class SqliteWorldStoreTest {
         claims.claim(new ChunkPos("world", 1, 2), avalon.id());
         claims.claim(new ChunkPos("world", 1, 3), avalon.id());
 
-        avalon.foundCapital(dev.minigame.rpg.kingdom.Capital.founded("world", 24, 70, -40));
+        avalon.foundCapital(dev.minigame.rpg.kingdom.City.founded("Avalon", "world", 24, 70, -40));
         avalon.expandCapital();
+        avalon.expandCapital();
+        avalon.foundTown(dev.minigame.rpg.kingdom.City.founded("Zeta", "world", 224, 71, -40));
+        avalon.foundTown(dev.minigame.rpg.kingdom.City.founded("Alpha", "world", 424, 72, -40));
+        avalon.expandTown("Zeta");
 
         UUID king2 = UUID.randomUUID();
         Kingdom camelot = kingdoms.create("Camelot", king2);
@@ -75,6 +79,7 @@ class SqliteWorldStoreTest {
         assertEquals(Rank.OFFICER, loadedAvalon.rankOf(officer).orElseThrow());
         assertEquals(Money.of(0, 5, 0, 0), loadedAvalon.treasury().balance());
         assertEquals(avalon.capital(), loadedAvalon.capital());
+        assertEquals(avalon.cities(), loadedAvalon.cities(), "same cities in the same order");
         assertTrue(k2.byName("Camelot").orElseThrow().capital().isEmpty());
         assertEquals(2, c2.count(loadedAvalon.id()));
         assertEquals(loadedAvalon.id(), c2.owner(new ChunkPos("world", 1, 2)).orElseThrow());

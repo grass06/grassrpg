@@ -31,6 +31,17 @@ public final class KingdomGenerator {
                 first.gate());
     }
 
+    /**
+     * A city other than the capital: built from the kingdom's materials so it clearly belongs, with a
+     * shape of its own decided by where it stands.
+     */
+    public static Blueprint forTown(long kingdomSeed, int x, int z, int level) {
+        long own = kingdomSeed ^ (x * 0x9E3779B97F4A7C15L + z * 0xC2B2AE3D27D4EB4FL);
+        Blueprint bp = forLevel(own, level);
+        return new Blueprint(Palettes.forSeed(kingdomSeed), bp.halfWidth(), bp.halfLength(), bp.wallHeight(),
+                bp.keep(), bp.gate());
+    }
+
     public static Blueprint generate(long seed, int areaChunks) {
         Random r = new Random(seed);
         Palette palette = Palettes.forSeed(seed);

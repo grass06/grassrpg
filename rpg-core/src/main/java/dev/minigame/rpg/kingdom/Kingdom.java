@@ -1,13 +1,16 @@
 package dev.minigame.rpg.kingdom;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import dev.minigame.rpg.economy.Purse;
 
@@ -28,7 +31,9 @@ public final class Kingdom {
     private final Instant foundedAt;
     private final Map<UUID, Rank> members = new ConcurrentHashMap<>();
     private final Purse treasury = new Purse();
-    private volatile Capital capital; // volatile: autosave reads it off the main thread
+    // Autosave reads these off the main thread.
+    private volatile City capital;
+    private final List<City> towns = new CopyOnWriteArrayList<>();
 
     public Kingdom(UUID id, String name, UUID founder, Instant foundedAt) {
         this.id = Objects.requireNonNull(id, "id");
@@ -59,17 +64,57 @@ public final class Kingdom {
     }
 
     /** The kingdom's capital, once one has been built. */
-    public Optional<Capital> capital() {
+    public Optional<City> capital() {
         return Optional.ofNullable(capital);
     }
 
+    /** Every city, the capital first. */
+    public List<City> cities() {
+        List<City> all = new ArrayList<>();
+        capital().ifPresent(all::add);
+        all.addAll(towns);
+        return all;
+    }
+
+    public Optional<City> city(String name) {
+        return cities().stream().filter(c -> c.name().equalsIgnoreCase(name.trim())).findFirst();
+    }
+
+    /** How many cities the kingdom may have, capital included: one per level of the capital. */
+    public int cityLimit() {
+        return capital == null ? 1 : capital.level();
+    }
+
     /** Records the capital; a kingdom only ever has one. */
-    public void foundCapital(Capital founded) {
+    public void foundCapital(City founded) {
         Objects.requireNonNull(founded, "founded");
         if (capital != null) {
             throw new IllegalStateException("this kingdom already has a capital");
         }
         capital = founded;
+    }
+
+    /** Adds a city besides the capital, if the capital is big enough to support another. */
+    public void foundTown(City founded) {
+        Objects.requireNonNull(founded, "founded");
+        if (capital == null) {
+            throw new IllegalStateException("Build your capital first.");
+        }
+        if (city(founded.name()).isPresent()) {
+            throw new IllegalStateException("Your kingdom already has a city with that name.");
+        }
+        if (cities().size() >= cityLimit()) {
+            throw new IllegalStateException(capital.level() >= City.MAX_LEVEL
+                    ? "Your kingdom already has the most cities it can have (" + cityLimit() + ")."
+                    : "A level " + capital.level() + " capital supports " + cityLimit()
+                            + (cityLimit() == 1 ? " city" : " cities") + ". Expand the capital to found another.");
+        }
+        towns.add(founded);
+    }
+
+    /** Puts back a city from storage, without the founding rules. */
+    public void restoreTown(City stored) {
+        towns.add(Objects.requireNonNull(stored, "stored"));
     }
 
     /** Moves the capital up one level. */
@@ -78,6 +123,21 @@ public final class Kingdom {
             throw new IllegalStateException("this kingdom has no capital yet");
         }
         capital = capital.expanded();
+    }
+
+    /** Moves another city up one level; it can't outgrow the capital. */
+    public void expandTown(String name) {
+        for (int i = 0; i < towns.size(); i++) {
+            City town = towns.get(i);
+            if (town.name().equalsIgnoreCase(name)) {
+                if (town.level() >= capital.level()) {
+                    throw new IllegalStateException(town.name() + " can't outgrow the capital.");
+                }
+                towns.set(i, town.expanded());
+                return;
+            }
+        }
+        throw new IllegalStateException("no city called " + name);
     }
 
     public boolean isMember(UUID player) {

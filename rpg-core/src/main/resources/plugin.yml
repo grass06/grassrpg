@@ -10,7 +10,7 @@ commands:
     usage: /rpg [balance|pay|skills]
   kingdom:
     description: Found and manage a kingdom, claim land
-    usage: /kingdom [found <name>|info|claim|unclaim|build|donate <amount>|expand|list|invite <player>|join [kingdom]|members|kick <player>|promote <player>|demote <player>|leave|disband]
+    usage: /kingdom [found <name>|info|claim|unclaim|build [city]|donate <amount>|expand [city]|cities|list|invite <player>|join [kingdom]|members|kick <player>|promote <player>|demote <player>|leave|disband]
     aliases: [k]
   war:
     description: Declare and manage wars between kingdoms

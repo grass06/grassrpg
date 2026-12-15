@@ -1,7 +1,7 @@
 package dev.minigame.rpg.persistence;
 
-import dev.minigame.rpg.kingdom.Capital;
 import dev.minigame.rpg.kingdom.ChunkPos;
+import dev.minigame.rpg.kingdom.City;
 import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.Kingdom;
 import dev.minigame.rpg.kingdom.KingdomService;
@@ -54,6 +54,9 @@ public final class SqliteWorldStore implements AutoCloseable {
                     + "founder TEXT NOT NULL, founded_at INTEGER NOT NULL, treasury INTEGER NOT NULL DEFAULT 0)");
             st.executeUpdate("CREATE TABLE IF NOT EXISTS kingdom_members (kingdom_id TEXT NOT NULL, "
                     + "player_id TEXT NOT NULL, rank TEXT NOT NULL, PRIMARY KEY (kingdom_id, player_id))");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS towns (kingdom_id TEXT NOT NULL, name TEXT NOT NULL, "
+                    + "world TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, "
+                    + "level INTEGER NOT NULL, PRIMARY KEY (kingdom_id, name))");
             st.executeUpdate("CREATE TABLE IF NOT EXISTS claims (world TEXT NOT NULL, cx INTEGER NOT NULL, "
                     + "cz INTEGER NOT NULL, kingdom_id TEXT NOT NULL, PRIMARY KEY (world, cx, cz))");
             st.executeUpdate("CREATE TABLE IF NOT EXISTS titles (player_id TEXT NOT NULL, title_id TEXT NOT NULL, "
@@ -91,7 +94,7 @@ public final class SqliteWorldStore implements AutoCloseable {
                                   TitleService titles, ReputationService reputation) {
         try {
             connection.setAutoCommit(false);
-            for (String table : new String[] {"kingdoms", "kingdom_members", "claims", "titles", "wars", "reputation"}) {
+            for (String table : new String[] {"kingdoms", "kingdom_members", "towns", "claims", "titles", "wars", "reputation"}) {
                 try (Statement st = connection.createStatement()) {
                     st.executeUpdate("DELETE FROM " + table);
                 }
@@ -120,20 +123,35 @@ public final class SqliteWorldStore implements AutoCloseable {
                         + "capital_world, capital_x, capital_y, capital_z, capital_level) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
              PreparedStatement pm = connection.prepareStatement(
-                     "INSERT INTO kingdom_members (kingdom_id, player_id, rank) VALUES (?, ?, ?)")) {
+                     "INSERT INTO kingdom_members (kingdom_id, player_id, rank) VALUES (?, ?, ?)");
+             PreparedStatement pt = connection.prepareStatement(
+                     "INSERT INTO towns (kingdom_id, name, world, x, y, z, level) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
             for (Kingdom k : kingdoms.all()) {
                 ps.setString(1, k.id().toString());
                 ps.setString(2, k.name());
                 ps.setString(3, k.founder().toString());
                 ps.setLong(4, k.foundedAt().toEpochMilli());
                 ps.setLong(5, k.treasury().balance().copper());
-                Capital capital = k.capital().orElse(null);
+                City capital = k.capital().orElse(null);
                 ps.setString(6, capital == null ? null : capital.world());
                 ps.setInt(7, capital == null ? 0 : capital.x());
                 ps.setInt(8, capital == null ? 0 : capital.y());
                 ps.setInt(9, capital == null ? 0 : capital.z());
                 ps.setInt(10, capital == null ? 0 : capital.level());
                 ps.executeUpdate();
+                for (City c : k.cities()) {
+                    if (c.equals(capital)) {
+                        continue;
+                    }
+                    pt.setString(1, k.id().toString());
+                    pt.setString(2, c.name());
+                    pt.setString(3, c.world());
+                    pt.setInt(4, c.x());
+                    pt.setInt(5, c.y());
+                    pt.setInt(6, c.z());
+                    pt.setInt(7, c.level());
+                    pt.addBatch();
+                }
                 for (Map.Entry<UUID, Rank> e : k.members().entrySet()) {
                     pm.setString(1, k.id().toString());
                     pm.setString(2, e.getKey().toString());
@@ -142,6 +160,7 @@ public final class SqliteWorldStore implements AutoCloseable {
                 }
             }
             pm.executeBatch();
+            pt.executeBatch();
         }
     }
 
@@ -210,6 +229,7 @@ public final class SqliteWorldStore implements AutoCloseable {
                                   TitleService titles, ReputationService reputation) {
         try {
             loadKingdoms(kingdoms);
+            loadTowns(kingdoms);
             loadClaims(claims);
             loadWars(wars);
             loadTitles(titles);
@@ -240,12 +260,27 @@ public final class SqliteWorldStore implements AutoCloseable {
                         Instant.ofEpochMilli(rs.getLong("founded_at")), members, rs.getLong("treasury"));
                 String world = rs.getString("capital_world");
                 if (world != null) {
-                    int level = Math.max(1, Math.min(Capital.MAX_LEVEL, rs.getInt("capital_level")));
-                    kingdom.foundCapital(new Capital(world, rs.getInt("capital_x"), rs.getInt("capital_y"),
+                    int level = clampLevel(rs.getInt("capital_level"));
+                    kingdom.foundCapital(new City(kingdom.name(), world, rs.getInt("capital_x"), rs.getInt("capital_y"),
                             rs.getInt("capital_z"), level));
                 }
             }
         }
+    }
+
+    private void loadTowns(KingdomService kingdoms) throws SQLException {
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT kingdom_id, name, world, x, y, z, level FROM towns ORDER BY rowid")) {
+            while (rs.next()) {
+                City town = new City(rs.getString("name"), rs.getString("world"), rs.getInt("x"), rs.getInt("y"),
+                        rs.getInt("z"), clampLevel(rs.getInt("level")));
+                kingdoms.byId(UUID.fromString(rs.getString("kingdom_id"))).ifPresent(k -> k.restoreTown(town));
+            }
+        }
+    }
+
+    private static int clampLevel(int level) {
+        return Math.max(1, Math.min(City.MAX_LEVEL, level));
     }
 
     private void loadClaims(ClaimMap claims) throws SQLException {
