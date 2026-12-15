@@ -97,6 +97,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         kingdoms = new KingdomService(titles, claims);
         wars = new WarService();
         reputation = new ReputationService();
+        // Price every item before saved prices load, since those only restore onto registered items.
+        getLogger().info("Economy: merchants buy " + ItemPrices.registerAll(market) + " more items besides the catalog.");
         // Restore persisted world state (kingdoms, claims, titles, wars, reputation).
         try {
             worldStore = new SqliteWorldStore(getDataFolder().toPath().resolve("world.db"));

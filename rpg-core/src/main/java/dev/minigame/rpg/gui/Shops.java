@@ -2,6 +2,7 @@ package dev.minigame.rpg.gui;
 
 import dev.minigame.rpg.economy.Market;
 import dev.minigame.rpg.economy.Money;
+import dev.minigame.rpg.economy.TradeService;
 import dev.minigame.rpg.economy.TradeTerms;
 import dev.minigame.rpg.profile.PlayerProfile;
 import dev.minigame.rpg.reputation.Goodwill;
@@ -41,6 +42,11 @@ public final class Shops {
             return;
         }
         new ShopMenu(profile, market, shopName, this).open(player);
+    }
+
+    /** What a merchant pays a stranger for one {@code itemId} in good condition; empty if unknown. */
+    public Optional<Money> worth(String itemId) {
+        return market.has(itemId) ? Optional.of(TradeService.quoteSell(market, itemId, 1)) : Optional.empty();
     }
 
     Optional<TradeTerms> terms(Player player) {

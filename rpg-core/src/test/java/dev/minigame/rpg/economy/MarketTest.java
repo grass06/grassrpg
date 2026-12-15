@@ -113,4 +113,12 @@ class MarketTest {
         assertFalse(m.has("retired_good"));
         assertEquals(1.5, m.inflationIndex(), 1e-12);
     }
+
+    @Test
+    void snapshotLeavesOutGoodsSittingAtTheirBasePrice() {
+        Market m = market();
+        m.register("dirt", Money.ofCopper(1));
+        m.sell("bread", 5);
+        assertEquals(java.util.Set.of("bread"), m.snapshot().multipliers().keySet());
+    }
 }

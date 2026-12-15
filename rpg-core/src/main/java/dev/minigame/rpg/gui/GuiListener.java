@@ -8,7 +8,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 
 /**
  * Guards GrassRPG GUIs: any click or drag in an {@link RpgMenu} inventory is cancelled (so items can't
- * be moved or stolen), and clicks on the menu itself are forwarded to it with their click type. A
+ * be moved or stolen), and clicks are forwarded to the menu with their click type. A
  * single listener covers every GrassRPG screen by matching on the inventory holder type.
  */
 public final class GuiListener implements Listener {
@@ -22,8 +22,12 @@ public final class GuiListener implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
+        if (event.getClickedInventory() == null) {
+            return; // clicked outside the window
+        }
         if (event.getClickedInventory() != event.getView().getTopInventory()) {
-            return; // clicked their own inventory; nothing to do but the cancel above
+            menu.handleOwnInventoryClick(event.getSlot(), event.getClick(), player);
+            return;
         }
         menu.handleClick(event.getRawSlot(), event.getClick(), player);
     }

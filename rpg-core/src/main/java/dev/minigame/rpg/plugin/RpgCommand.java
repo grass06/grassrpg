@@ -87,6 +87,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             case "recipes" -> recipes(sender);
             case "npc" -> npc(sender, args);
             case "shop", "market" -> shop(sender);
+            case "worth", "price" -> worth(sender, args);
             case "leave" -> leaveConversation(sender);
             case "dummy" -> dummy(sender, args);
             case "give" -> give(sender, args);
@@ -373,6 +374,26 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
         shops.open(player, profileOf(player), "Market");
     }
 
+    /** {@code /rpg worth [item]}: what merchants pay for an item (default: the one in hand). */
+    private void worth(CommandSender sender, String[] args) {
+        org.bukkit.Material item;
+        if (args.length >= 2) {
+            item = org.bukkit.Material.matchMaterial(args[1]);
+        } else if (sender instanceof Player player && !player.getInventory().getItemInMainHand().isEmpty()) {
+            item = player.getInventory().getItemInMainHand().getType();
+        } else {
+            sender.sendRichMessage("<yellow>Hold an item, or use <white>/rpg worth <item><yellow>.");
+            return;
+        }
+        var price = item == null ? java.util.Optional.<Money>empty() : shops.worth(ItemPrices.id(item));
+        if (price.isEmpty()) {
+            sender.sendRichMessage("<red>No such item.");
+            return;
+        }
+        sender.sendMessage(net.kyori.adventure.text.Component.translatable(item.translationKey())
+                .append(net.kyori.adventure.text.Component.text(" sells for about " + price.get() + " each.")));
+    }
+
     private void leaveConversation(CommandSender sender) {
         if (sender instanceof Player player) {
             conversations.end(player);
@@ -482,7 +503,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> subs = new ArrayList<>(List.of("balance", "pay", "skills", "rep", "job", "recipes", "craft", "bake", "leave"));
+            List<String> subs = new ArrayList<>(List.of("balance", "pay", "skills", "rep", "job", "recipes", "craft", "bake", "worth", "leave"));
             if (sender.hasPermission("rpg.admin")) {
                 subs.add("give");
                 subs.add("addxp");
@@ -491,6 +512,15 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
                 subs.add("shop");
             }
             return prefix(subs, args[0]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("worth")) {
+            List<String> items = new ArrayList<>();
+            for (org.bukkit.Material m : org.bukkit.Material.values()) {
+                if (!m.isLegacy() && m.isItem() && !m.isAir()) {
+                    items.add(m.getKey().getKey());
+                }
+            }
+            return prefix(items, args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("pay")) {
             List<String> names = new ArrayList<>();

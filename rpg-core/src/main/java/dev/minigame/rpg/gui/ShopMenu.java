@@ -8,6 +8,7 @@ import dev.minigame.rpg.economy.TradeService;
 import dev.minigame.rpg.economy.TradeTerms;
 import dev.minigame.rpg.profile.PlayerProfile;
 import dev.minigame.rpg.visual.PackTextures;
+import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -28,7 +29,8 @@ import java.util.Map;
 /**
  * The market screen: every {@link Goods} entry is shown with its live buy and sell price from the
  * shared {@link Market}. Left-click buys one (shift: a stack of 8), right-click sells one (shift: 8)
- * from the player's inventory. Prices walk with each unit traded and drift back over time, and the
+ * from the player's inventory. The stall only stocks the catalog, but it buys anything: clicking an
+ * item in the player's own inventory sells it. Prices walk with each unit traded and drift back over time, and the
  * shop's sell spread means buying to sell straight back always loses coin. The title is the pack's
  * shop glyph so the resource pack can draw a market-stall background.
  */
@@ -140,7 +142,12 @@ public final class ShopMenu implements RpgMenu {
                     : discount < 0 ? (-discount) + "% markup" : "standard prices";
             meta.lore(List.of(
                     line("Standing: " + Shops.pretty(shops.tier(viewer)) + " (" + deal + ")", NamedTextColor.GRAY),
-                    line("Trading here earns the merchants' goodwill.", NamedTextColor.DARK_GRAY)));
+                    line("Trading here earns the merchants' goodwill.", NamedTextColor.DARK_GRAY),
+                    Component.empty(),
+                    line("The merchant buys anything! In your inventory:", NamedTextColor.YELLOW),
+                    line("Left-click: sell 1", NamedTextColor.GRAY),
+                    line("Shift-click: sell the whole stack", NamedTextColor.GRAY),
+                    line("Right-click: ask the price", NamedTextColor.GRAY)));
         }
         purse.setItemMeta(meta);
         return purse;
@@ -208,11 +215,6 @@ public final class ShopMenu implements RpgMenu {
             player.sendRichMessage("<red>You have no " + good.displayName() + " to sell.");
             return;
         }
-        if (TradeService.quoteSell(market, good.itemId(), quantity, terms).isZero()) {
-            player.sendRichMessage("<red>The merchant won't pay anything for that few " + good.displayName()
-                    + ". Bring more.");
-            return;
-        }
         inv.removeItem(new ItemStack(mat, quantity));
         Money payout = TradeService.sell(profile.purse(), market, good.itemId(), quantity, terms).amount();
         player.sendRichMessage("<green>Sold <white>" + quantity + "x " + good.displayName()
@@ -220,7 +222,100 @@ public final class ShopMenu implements RpgMenu {
         shops.recordTrade(player, payout);
     }
 
-    /** Plain (un-renamed, un-enchanted) stacks of {@code mat} — the only kind the shop trades. */
+    /** Sells (or, on right-click, prices) whatever is in {@code slot} of the player's inventory. */
+    @Override
+    public void handleOwnInventoryClick(int slot, ClickType click, Player player) {
+        boolean ask = click == ClickType.RIGHT;
+        boolean all = click == ClickType.SHIFT_LEFT;
+        if (!ask && !all && click != ClickType.LEFT) {
+            return;
+        }
+        TradeTerms deal = shops.terms(player).orElse(null);
+        if (deal == null) {
+            player.closeInventory();
+            player.sendRichMessage("<red>The merchant has stopped dealing with you.");
+            return;
+        }
+        terms = deal;
+        ItemStack stack = player.getInventory().getItem(slot);
+        if (stack == null || stack.isEmpty()) {
+            return;
+        }
+        String id = stack.getType().getKey().toString();
+        if (!market.has(id)) {
+            return; // every real item is registered at startup
+        }
+        Component name = Component.translatable(stack.getType().translationKey(), NamedTextColor.WHITE);
+        double condition = condition(stack);
+        if (ask) {
+            Component price = Component.text("The merchant offers ", NamedTextColor.GRAY)
+                    .append(money(TradeService.quoteSell(market, id, 1, terms, condition)))
+                    .append(Component.text(" for 1x ")).append(name);
+            if (stack.getAmount() > 1) {
+                price = price.append(Component.text(", or "))
+                        .append(money(TradeService.quoteSell(market, id, stack.getAmount(), terms, condition)))
+                        .append(Component.text(" for all " + stack.getAmount()));
+            }
+            player.sendMessage(price.append(Component.text(".")));
+            return;
+        }
+        if (holdsItems(stack)) {
+            player.sendMessage(Component.text("Empty the ", NamedTextColor.RED).append(name)
+                    .append(Component.text(" first, or you'd lose what's inside.")));
+            return;
+        }
+        if (!all && isSpecial(stack)) {
+            player.sendMessage(Component.text("That ", NamedTextColor.YELLOW).append(name)
+                    .append(Component.text(" is enchanted or customised, and the merchant only pays the plain price. "
+                            + "Shift-click to sell it anyway.")));
+            return;
+        }
+        int quantity = all ? stack.getAmount() : 1;
+        if (quantity == stack.getAmount()) {
+            player.getInventory().setItem(slot, null);
+        } else {
+            ItemStack rest = stack.clone();
+            rest.setAmount(stack.getAmount() - quantity);
+            player.getInventory().setItem(slot, rest);
+        }
+        Money payout = TradeService.sell(profile.purse(), market, id, quantity, terms, condition).amount();
+        player.sendMessage(Component.text("Sold ", NamedTextColor.GREEN)
+                .append(Component.text(quantity + "x ", NamedTextColor.WHITE)).append(name)
+                .append(Component.text(" for ")).append(money(payout)).append(Component.text(".")));
+        shops.recordTrade(player, payout);
+        populate();
+    }
+
+    private static Component money(Money amount) {
+        return Component.text(amount.toString(), NamedTextColor.YELLOW);
+    }
+
+    /** How much life a tool or armour piece has left, 0..1; things that don't wear out are 1. */
+    private static double condition(ItemStack stack) {
+        Integer max = stack.getData(DataComponentTypes.MAX_DAMAGE);
+        Integer damage = stack.getData(DataComponentTypes.DAMAGE);
+        if (max == null || damage == null || max <= 0) {
+            return 1.0;
+        }
+        return Math.max(0.0, Math.min(1.0, 1.0 - (double) damage / max));
+    }
+
+    /** True for a shulker box, bundle or the like with something in it. */
+    private static boolean holdsItems(ItemStack stack) {
+        var container = stack.getData(DataComponentTypes.CONTAINER);
+        var bundle = stack.getData(DataComponentTypes.BUNDLE_CONTENTS);
+        return container != null && container.contents().stream().anyMatch(i -> !i.isEmpty())
+                || bundle != null && !bundle.contents().isEmpty();
+    }
+
+    /** True if the item is more than a plain (possibly worn) one: enchanted, renamed, written in... */
+    private static boolean isSpecial(ItemStack stack) {
+        ItemStack unworn = stack.clone();
+        unworn.resetData(DataComponentTypes.DAMAGE);
+        return !unworn.isSimilar(new ItemStack(stack.getType()));
+    }
+
+    /** Plain (un-renamed, un-enchanted) stacks of {@code mat}: what the stall's own buttons sell. */
     private static int count(PlayerInventory inv, Material mat) {
         ItemStack plain = new ItemStack(mat);
         int n = 0;

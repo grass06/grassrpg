@@ -40,8 +40,20 @@ public final class TradeService {
      * unit, buying and immediately selling back always loses coin, so the market can't be farmed.
      */
     public static Money quoteSell(Market market, String goodId, int quantity, TradeTerms terms) {
+        return quoteSell(market, goodId, quantity, terms, 1.0);
+    }
+
+    /**
+     * As {@link #quoteSell(Market, String, int, TradeTerms)}, for goods in {@code condition} (1 = new,
+     * 0 = about to break). Any sale pays at least one copper, so nothing is ever unsellable.
+     */
+    public static Money quoteSell(Market market, String goodId, int quantity, TradeTerms terms, double condition) {
         requirePositive(quantity);
-        return terms.payout(market.quote(goodId, quantity, false));
+        if (!(condition >= 0.0 && condition <= 1.0)) {
+            throw new IllegalArgumentException("condition must be between 0 and 1: " + condition);
+        }
+        long asNew = terms.payout(market.quote(goodId, quantity, false)).copper();
+        return Money.ofCopper(Math.max(1, (long) (asNew * condition)));
     }
 
     public static Trade buy(Purse purse, Market market, String goodId, int quantity) {
@@ -62,7 +74,12 @@ public final class TradeService {
     }
 
     public static Trade sell(Purse purse, Market market, String goodId, int quantity, TradeTerms terms) {
-        Money payout = quoteSell(market, goodId, quantity, terms);
+        return sell(purse, market, goodId, quantity, terms, 1.0);
+    }
+
+    public static Trade sell(Purse purse, Market market, String goodId, int quantity, TradeTerms terms,
+                             double condition) {
+        Money payout = quoteSell(market, goodId, quantity, terms, condition);
         purse.deposit(payout);
         for (int i = 0; i < quantity; i++) {
             market.sell(goodId, 1);

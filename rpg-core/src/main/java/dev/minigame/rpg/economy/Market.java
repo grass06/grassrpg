@@ -19,6 +19,7 @@ public final class Market {
     public static final double MIN_MULTIPLIER = 0.25;
     private static final double UNIT_ELASTICITY = 0.01;   // each unit traded moves the price ~1%
     private static final double DECAY = 0.05;             // fraction of the gap to base closed per tick
+    private static final double SETTLED = 1e-6;           // closer to base than this isn't worth saving
     private static final double INFLATION_BASE = 1_000_000_000.0; // copper minted per ~unit of inflation
 
     private static final class Good {
@@ -88,7 +89,10 @@ public final class Market {
         return Money.ofCopper(total);
     }
 
-    /** The market's mutable state — each good's price multiplier and the inflation index. */
+    /**
+     * The market's mutable state: the price multiplier of each good away from its base price, and the
+     * inflation index.
+     */
     public record Snapshot(Map<String, Double> multipliers, double inflationIndex) {
         public Snapshot {
             multipliers = Map.copyOf(multipliers);
@@ -97,7 +101,11 @@ public final class Market {
 
     public Snapshot snapshot() {
         Map<String, Double> m = new java.util.HashMap<>();
-        goods.forEach((id, g) -> m.put(id, g.multiplier));
+        goods.forEach((id, g) -> {
+            if (Math.abs(g.multiplier - 1.0) > SETTLED) { // most of the ~1,500 goods never move
+                m.put(id, g.multiplier);
+            }
+        });
         return new Snapshot(m, inflationIndex);
     }
 

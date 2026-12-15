@@ -97,4 +97,29 @@ class TradeServiceTest {
         Money quotedSell = TradeService.quoteSell(m, "bread", 30);
         assertEquals(quotedSell, TradeService.sell(new Purse(), m, "bread", 30).amount());
     }
+
+    @Test
+    void anythingSoldPaysAtLeastOneCopper() {
+        Market m = new Market();
+        m.register("dirt", Money.ofCopper(1));
+        Purse purse = new Purse();
+        for (int i = 0; i < 300; i++) {
+            TradeService.sell(purse, m, "dirt", 1); // drive the price to its floor
+        }
+        assertEquals(Money.ofCopper(1), TradeService.quoteSell(m, "dirt", 1));
+        assertEquals(Money.ofCopper(300), purse.balance());
+    }
+
+    @Test
+    void wornItemsPayInProportionToTheirCondition() {
+        Market m = new Market();
+        m.register("sword", Money.ofCopper(1000));
+        assertEquals(Money.ofCopper(400), TradeService.quoteSell(m, "sword", 1, TradeTerms.STANDARD, 0.5));
+        assertEquals(Money.ofCopper(1), TradeService.quoteSell(m, "sword", 1, TradeTerms.STANDARD, 0.0));
+        Purse purse = new Purse();
+        assertEquals(Money.ofCopper(400), TradeService.sell(purse, m, "sword", 1, TradeTerms.STANDARD, 0.5).amount());
+        assertEquals(Money.ofCopper(400), purse.balance());
+        assertThrows(IllegalArgumentException.class,
+                () -> TradeService.quoteSell(m, "sword", 1, TradeTerms.STANDARD, 1.5));
+    }
 }

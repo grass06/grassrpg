@@ -28,6 +28,8 @@ class TradeTermsTest {
         m.register("stick", Money.ofCopper(1));
         TradeTerms t = new TradeTerms(95, 83);
         assertEquals(Money.ofCopper(1), TradeService.quoteBuy(m, "stick", 1, t), "0.95c rounds up");
-        assertEquals(Money.ZERO, TradeService.quoteSell(m, "stick", 1, t), "0.83c rounds down");
+        assertEquals(Money.ZERO, t.payout(Money.ofCopper(1)), "0.83c rounds down");
+        assertEquals(Money.ofCopper(1), TradeService.quoteSell(m, "stick", 1, t), "but a sale always pays something");
+        assertEquals(Money.ofCopper(1), TradeService.quoteSell(m, "stick", 2, t), "1.66c rounds down");
     }
 }
