@@ -4,6 +4,7 @@ import dev.minigame.rpg.kingdom.ChunkPos;
 import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.Kingdom;
 import dev.minigame.rpg.kingdom.KingdomService;
+import dev.minigame.rpg.kingdom.Membership;
 import dev.minigame.rpg.kingdom.Rank;
 import dev.minigame.rpg.kingdom.War;
 import dev.minigame.rpg.kingdom.WarOutcome;
@@ -38,12 +39,14 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     private final WarService wars;
     private final ClaimMap claims;
     private final TitleService titles;
+    private final Membership membership;
 
     public KingdomCommand(KingdomService kingdoms, WarService wars, ClaimMap claims, TitleService titles) {
         this.kingdoms = kingdoms;
         this.wars = wars;
         this.claims = claims;
         this.titles = titles;
+        this.membership = new Membership(kingdoms);
     }
 
     @Override
@@ -68,6 +71,12 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             case "claim" -> claim(player);
             case "unclaim" -> unclaim(player);
             case "build" -> build(player);
+            case "invite" -> invite(player, args);
+            case "join", "accept" -> join(player, args);
+            case "members" -> members(player);
+            case "kick" -> kick(player, args);
+            case "promote" -> setRank(player, args, Rank.OFFICER);
+            case "demote" -> setRank(player, args, Rank.MEMBER);
             case "leave" -> leave(player);
             case "disband" -> disband(player);
             case "list" -> list(player);
@@ -103,7 +112,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             if (args.length >= 2) {
                 player.sendRichMessage("<red>No kingdom by that name.");
             } else {
-                player.sendRichMessage("<gray>You aren't in a kingdom. <white>/kingdom found <name></white> to start one.");
+                player.sendRichMessage("<gray>You aren't in a kingdom. Start one with <white>/kingdom found <name></white>, or ask a founder for an invite.");
             }
             return;
         }
@@ -165,6 +174,132 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                 + "). Mind the gate on the " + bp.gate().name().toLowerCase(java.util.Locale.ROOT) + " side.");
     }
 
+    private void invite(Player player, String[] args) {
+        if (args.length < 2) {
+            player.sendRichMessage("<red>Usage: /kingdom invite <player>");
+            return;
+        }
+        Player target = org.bukkit.Bukkit.getPlayerExact(args[1]);
+        if (target == null) {
+            player.sendRichMessage("<red>That player isn't on this server right now.");
+            return;
+        }
+        try {
+            Kingdom k = membership.invite(player.getUniqueId(), target.getUniqueId());
+            long minutes = Membership.INVITE_LIFETIME.toMinutes();
+            player.sendRichMessage("<green>Invited <white>" + target.getName() + "<green> to <white>" + k.name()
+                    + "<green>. They have " + minutes + " minutes to accept.");
+            target.sendRichMessage("<gold>" + player.getName() + " invited you to join the kingdom of <white>" + k.name()
+                    + "<gold>. <click:run_command:'/kingdom join'><green><u>Click here</u></click><gold> or type <white>/kingdom join "
+                    + k.name() + "<gold> within " + minutes + " minutes.");
+        } catch (IllegalStateException e) {
+            player.sendRichMessage("<red>" + e.getMessage());
+        }
+    }
+
+    /** {@code /kingdom join [kingdom]}; the name can be left out when there is only one open invite. */
+    private void join(Player player, String[] args) {
+        var open = membership.invitesFor(player.getUniqueId());
+        Optional<Kingdom> target;
+        if (args.length >= 2) {
+            target = kingdoms.byName(String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length)));
+            if (target.isEmpty()) {
+                player.sendRichMessage("<red>No kingdom by that name. See <white>/kingdom list</white>.");
+                return;
+            }
+        } else if (open.size() == 1) {
+            target = kingdoms.byId(open.iterator().next());
+        } else {
+            player.sendRichMessage(open.isEmpty()
+                    ? "<yellow>You have no open invites. Ask a kingdom's founder or officer for one."
+                    : "<yellow>You have several invites. Pick one with <white>/kingdom join <kingdom></white>.");
+            return;
+        }
+        if (target.isEmpty()) {
+            player.sendRichMessage("<red>That kingdom no longer exists.");
+            return;
+        }
+        try {
+            Kingdom k = membership.accept(player.getUniqueId(), target.get().id());
+            tellMembers(k, "<green><white>" + player.getName() + "</white> joined the kingdom of <white>" + k.name()
+                    + "</white>!");
+        } catch (IllegalStateException e) {
+            player.sendRichMessage("<red>" + e.getMessage());
+        }
+    }
+
+    private void members(Player player) {
+        Optional<Kingdom> k = kingdoms.kingdomOf(player.getUniqueId());
+        if (k.isEmpty()) {
+            player.sendRichMessage("<gray>You aren't in a kingdom.");
+            return;
+        }
+        player.sendRichMessage("<gold>Members of <white>" + k.get().name() + "<gold>:");
+        k.get().members().entrySet().stream().sorted(java.util.Map.Entry.comparingByValue())
+                .forEach(e -> player.sendRichMessage("<gray> • <white>" + nameOf(e.getKey()) + " <dark_gray>("
+                        + e.getValue().name().toLowerCase(Locale.ROOT) + ")"));
+    }
+
+    private void kick(Player player, String[] args) {
+        UUID target = memberNamed(player, args);
+        if (target == null) {
+            return;
+        }
+        try {
+            Kingdom k = membership.kick(player.getUniqueId(), target);
+            tellMembers(k, "<yellow><white>" + nameOf(target) + "</white> was removed from the kingdom.");
+            Player online = org.bukkit.Bukkit.getPlayer(target);
+            if (online != null) {
+                online.sendRichMessage("<red>You were removed from the kingdom of <white>" + k.name() + "<red>.");
+            }
+        } catch (IllegalStateException e) {
+            player.sendRichMessage("<red>" + e.getMessage());
+        }
+    }
+
+    private void setRank(Player player, String[] args, Rank rank) {
+        UUID target = memberNamed(player, args);
+        if (target == null) {
+            return;
+        }
+        try {
+            Kingdom k = membership.setRank(player.getUniqueId(), target, rank);
+            tellMembers(k, "<gold><white>" + nameOf(target) + "</white> is now "
+                    + (rank == Rank.OFFICER ? "an officer" : "a plain member") + " of <white>" + k.name() + "</white>.");
+        } catch (IllegalStateException e) {
+            player.sendRichMessage("<red>" + e.getMessage());
+        }
+    }
+
+    /** Finds a member of the caller's kingdom by name, online or not; null with a message sent if none. */
+    private UUID memberNamed(Player player, String[] args) {
+        if (args.length < 2) {
+            player.sendRichMessage("<red>Usage: /kingdom " + args[0].toLowerCase(Locale.ROOT) + " <player>");
+            return null;
+        }
+        Optional<Kingdom> k = kingdoms.kingdomOf(player.getUniqueId());
+        if (k.isEmpty()) {
+            player.sendRichMessage("<red>You aren't in a kingdom.");
+            return null;
+        }
+        for (UUID id : k.get().members().keySet()) {
+            if (nameOf(id).equalsIgnoreCase(args[1])) {
+                return id;
+            }
+        }
+        player.sendRichMessage("<red>Nobody by that name is in your kingdom. See <white>/kingdom members</white>.");
+        return null;
+    }
+
+    private static void tellMembers(Kingdom k, String message) {
+        for (UUID id : k.members().keySet()) {
+            Player online = org.bukkit.Bukkit.getPlayer(id);
+            if (online != null) {
+                online.sendRichMessage(message);
+            }
+        }
+    }
+
     private void leave(Player player) {
         Optional<Kingdom> k = kingdoms.kingdomOf(player.getUniqueId());
         if (k.isEmpty()) {
@@ -206,7 +341,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     }
 
     private void kingdomHelp(Player player) {
-        player.sendRichMessage("<gold>/kingdom <gray>— <white>found <name><gray>, <white>info [name]<gray>, <white>claim<gray>, <white>unclaim<gray>, <white>build<gray>, <white>list<gray>, <white>leave<gray>, <white>disband");
+        player.sendRichMessage("<gold>/kingdom <gray>— <white>found <name><gray>, <white>info [name]<gray>, <white>claim<gray>, <white>unclaim<gray>, <white>build<gray>, <white>list<gray>, <white>invite <player><gray>, <white>join [kingdom]<gray>, <white>members<gray>, <white>kick <player><gray>, <white>promote <player><gray>, <white>demote <player><gray>, <white>leave<gray>, <white>disband");
     }
 
     // -------------------------------------------------------------------- /war
@@ -382,10 +517,25 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             return List.of();
         }
         if (args.length == 1) {
-            return prefix(List.of("found", "info", "claim", "unclaim", "build", "list", "leave", "disband"), args[0]);
+            return prefix(List.of("found", "info", "claim", "unclaim", "build", "list", "invite", "join",
+                    "members", "kick", "promote", "demote", "leave", "disband"), args[0]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("info")) {
             return prefix(kingdomNames(), args[1]);
+        }
+        if (args.length == 2 && sender instanceof Player player) {
+            return switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "invite" -> prefix(org.bukkit.Bukkit.getOnlinePlayers().stream()
+                        .filter(p -> kingdoms.kingdomOf(p.getUniqueId()).isEmpty())
+                        .map(p -> p.getName()).toList(), args[1]);
+                case "join" -> prefix(membership.invitesFor(player.getUniqueId()).stream()
+                        .flatMap(id -> kingdoms.byId(id).stream()).map(Kingdom::name).toList(), args[1]);
+                case "kick", "promote", "demote" -> prefix(kingdoms.kingdomOf(player.getUniqueId())
+                        .map(k -> k.members().keySet().stream().filter(id -> !id.equals(k.founder()))
+                                .map(this::nameOf).toList())
+                        .orElse(List.of()), args[1]);
+                default -> List.of();
+            };
         }
         return List.of();
     }
