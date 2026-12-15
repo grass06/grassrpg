@@ -1,5 +1,6 @@
 package dev.minigame.rpg.persistence;
 
+import dev.minigame.rpg.kingdom.Capital;
 import dev.minigame.rpg.kingdom.ChunkPos;
 import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.Kingdom;
@@ -64,6 +65,11 @@ public final class SqliteWorldStore implements AutoCloseable {
             st.executeUpdate("CREATE TABLE IF NOT EXISTS market_goods (good_id TEXT PRIMARY KEY, "
                     + "multiplier REAL NOT NULL)");
             st.executeUpdate("CREATE TABLE IF NOT EXISTS market_meta (k TEXT PRIMARY KEY, v REAL NOT NULL)");
+            ensureColumn(st, "kingdoms", "capital_world", "TEXT");
+            ensureColumn(st, "kingdoms", "capital_x", "INTEGER NOT NULL DEFAULT 0");
+            ensureColumn(st, "kingdoms", "capital_y", "INTEGER NOT NULL DEFAULT 0");
+            ensureColumn(st, "kingdoms", "capital_z", "INTEGER NOT NULL DEFAULT 0");
+            ensureColumn(st, "kingdoms", "capital_level", "INTEGER NOT NULL DEFAULT 0");
             ensureColumn(st, "wars", "attacker_score", "INTEGER NOT NULL DEFAULT 0");
             ensureColumn(st, "wars", "defender_score", "INTEGER NOT NULL DEFAULT 0");
         }
@@ -110,7 +116,9 @@ public final class SqliteWorldStore implements AutoCloseable {
 
     private void saveKingdoms(KingdomService kingdoms) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
-                "INSERT INTO kingdoms (id, name, founder, founded_at, treasury) VALUES (?, ?, ?, ?, ?)");
+                "INSERT INTO kingdoms (id, name, founder, founded_at, treasury, "
+                        + "capital_world, capital_x, capital_y, capital_z, capital_level) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
              PreparedStatement pm = connection.prepareStatement(
                      "INSERT INTO kingdom_members (kingdom_id, player_id, rank) VALUES (?, ?, ?)")) {
             for (Kingdom k : kingdoms.all()) {
@@ -119,6 +127,12 @@ public final class SqliteWorldStore implements AutoCloseable {
                 ps.setString(3, k.founder().toString());
                 ps.setLong(4, k.foundedAt().toEpochMilli());
                 ps.setLong(5, k.treasury().balance().copper());
+                Capital capital = k.capital().orElse(null);
+                ps.setString(6, capital == null ? null : capital.world());
+                ps.setInt(7, capital == null ? 0 : capital.x());
+                ps.setInt(8, capital == null ? 0 : capital.y());
+                ps.setInt(9, capital == null ? 0 : capital.z());
+                ps.setInt(10, capital == null ? 0 : capital.level());
                 ps.executeUpdate();
                 for (Map.Entry<UUID, Rank> e : k.members().entrySet()) {
                     pm.setString(1, k.id().toString());
@@ -217,12 +231,19 @@ public final class SqliteWorldStore implements AutoCloseable {
             }
         }
         try (Statement st = connection.createStatement();
-             ResultSet rs = st.executeQuery("SELECT id, name, founder, founded_at, treasury FROM kingdoms")) {
+             ResultSet rs = st.executeQuery("SELECT id, name, founder, founded_at, treasury, "
+                     + "capital_world, capital_x, capital_y, capital_z, capital_level FROM kingdoms")) {
             while (rs.next()) {
                 UUID id = UUID.fromString(rs.getString("id"));
                 Map<UUID, Rank> members = membersByKingdom.getOrDefault(id, new LinkedHashMap<>());
-                kingdoms.restore(id, rs.getString("name"), UUID.fromString(rs.getString("founder")),
+                Kingdom kingdom = kingdoms.restore(id, rs.getString("name"), UUID.fromString(rs.getString("founder")),
                         Instant.ofEpochMilli(rs.getLong("founded_at")), members, rs.getLong("treasury"));
+                String world = rs.getString("capital_world");
+                if (world != null) {
+                    int level = Math.max(1, Math.min(Capital.MAX_LEVEL, rs.getInt("capital_level")));
+                    kingdom.foundCapital(new Capital(world, rs.getInt("capital_x"), rs.getInt("capital_y"),
+                            rs.getInt("capital_z"), level));
+                }
             }
         }
     }

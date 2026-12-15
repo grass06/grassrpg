@@ -13,12 +13,22 @@ public final class KingdomGenerator {
     private KingdomGenerator() {
     }
 
-    /** Claimed chunks per step of castle size; one 5x5 claim is five steps. */
-    private static final int CHUNKS_PER_STEP = 5;
+    /** Blocks the walls move outward per level; more than a tower's width, so new towers clear old ones. */
+    private static final int GROWTH_PER_LEVEL = 4;
+    private static final int KEEP_GROWTH_PER_LEVEL = 3;
 
-    /** The castle for a kingdom holding {@code claimedChunks}, growing gently as it claims more. */
-    public static Blueprint forTerritory(long seed, int claimedChunks) {
-        return generate(seed, claimedChunks / CHUNKS_PER_STEP);
+    /**
+     * A kingdom's capital at {@code level} (1 and up). Every level is the same castle grown larger:
+     * the walls move out and up and the keep gains a storey, while its style, gate and keep outline stay.
+     */
+    public static Blueprint forLevel(long seed, int level) {
+        Blueprint first = generate(seed, 1);
+        int steps = level - 1;
+        Blueprint.Keep k = first.keep();
+        return new Blueprint(first.palette(), first.halfWidth() + GROWTH_PER_LEVEL * steps,
+                first.halfLength() + GROWTH_PER_LEVEL * steps, first.wallHeight() + steps / 2,
+                new Blueprint.Keep(k.halfWidth(), k.halfLength(), k.height() + KEEP_GROWTH_PER_LEVEL * steps),
+                first.gate());
     }
 
     public static Blueprint generate(long seed, int areaChunks) {

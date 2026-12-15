@@ -141,7 +141,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
 
         getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars), this);
-        KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles);
+        KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles, profiles);
         for (String name : new String[] {"kingdom", "war"}) {
             var cmd = getCommand(name);
             if (cmd != null) {

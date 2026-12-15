@@ -39,11 +39,25 @@ public final class SiteSurvey {
 
     /** Surveys the columns within {@code halfX}/{@code halfZ} of the centre, {@code height} blocks up from {@code floorY}. */
     public static Result survey(Ground ground, int centreX, int floorY, int centreZ, int halfX, int halfZ, int height) {
+        return surveyRing(ground, centreX, floorY, centreZ, -1, -1, halfX, halfZ, height);
+    }
+
+    /**
+     * Surveys only the ring an expansion will add: the columns within {@code halfX}/{@code halfZ} but
+     * outside the {@code oldHalfX}/{@code oldHalfZ} already built on.
+     */
+    public static Result surveyRing(Ground ground, int centreX, int floorY, int centreZ, int oldHalfX, int oldHalfZ,
+                                    int halfX, int halfZ, int height) {
+        int columns = 0;
         int uneven = 0;
         Spot nearest = null;
         long nearestD = Long.MAX_VALUE;
         for (int dx = -halfX; dx <= halfX; dx++) {
             for (int dz = -halfZ; dz <= halfZ; dz++) {
+                if (Math.abs(dx) <= oldHalfX && Math.abs(dz) <= oldHalfZ) {
+                    continue;
+                }
+                columns++;
                 Problem p = problemAt(ground, centreX + dx, floorY, centreZ + dz, height);
                 if (p == null) {
                     continue;
@@ -56,7 +70,7 @@ public final class SiteSurvey {
                 }
             }
         }
-        return new Result((2 * halfX + 1) * (2 * halfZ + 1), uneven, nearest);
+        return new Result(columns, uneven, nearest);
     }
 
     private static Problem problemAt(Ground ground, int x, int floorY, int z, int height) {

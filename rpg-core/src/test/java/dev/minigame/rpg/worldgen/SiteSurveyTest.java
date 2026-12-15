@@ -77,4 +77,14 @@ class SiteSurveyTest {
         assertEquals(101, r.nearest().x());
         assertEquals(200, r.nearest().z());
     }
+
+    @Test
+    void aRingSurveyIgnoresWhatIsAlreadyBuiltInside() {
+        land.added.add("102,64,202"); // inside the old castle
+        assertTrue(SiteSurvey.surveyRing(land, 100, FEET, 200, 3, 3, 5, 6, 10).flat());
+        land.added.add("104,64,200"); // just outside it
+        SiteSurvey.Result r = SiteSurvey.surveyRing(land, 100, FEET, 200, 3, 3, 5, 6, 10);
+        assertEquals(1, r.uneven());
+        assertEquals(11 * 13 - 7 * 7, r.columns());
+    }
 }

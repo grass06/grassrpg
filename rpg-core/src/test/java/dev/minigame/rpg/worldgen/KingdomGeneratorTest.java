@@ -47,15 +47,4 @@ class KingdomGeneratorTest {
     void paletteIsStableForASeed() {
         assertEquals(Palettes.forSeed(42L), KingdomGenerator.generate(42L, 3).palette());
     }
-
-    @Test
-    void oneClaimsWorthOfLandGivesAModestCastleThatFitsOnIt() {
-        for (long seed = 0; seed < 200; seed++) {
-            Blueprint first = KingdomGenerator.forTerritory(seed, 25);
-            assertTrue(first.footprintHalfWidth() <= 17 && first.footprintHalfLength() <= 17, "seed " + seed);
-            Blueprint largest = KingdomGenerator.forTerritory(seed, 10_000);
-            assertTrue(largest.footprintHalfWidth() <= 32, "a 5x5 claim reaches at least 32 blocks each way");
-        }
-        assertTrue(KingdomGenerator.forTerritory(7, 75).halfWidth() > KingdomGenerator.forTerritory(7, 25).halfWidth());
-    }
 }

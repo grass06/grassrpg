@@ -28,6 +28,7 @@ public final class Kingdom {
     private final Instant foundedAt;
     private final Map<UUID, Rank> members = new ConcurrentHashMap<>();
     private final Purse treasury = new Purse();
+    private volatile Capital capital; // volatile: autosave reads it off the main thread
 
     public Kingdom(UUID id, String name, UUID founder, Instant foundedAt) {
         this.id = Objects.requireNonNull(id, "id");
@@ -55,6 +56,28 @@ public final class Kingdom {
 
     public Purse treasury() {
         return treasury;
+    }
+
+    /** The kingdom's capital, once one has been built. */
+    public Optional<Capital> capital() {
+        return Optional.ofNullable(capital);
+    }
+
+    /** Records the capital; a kingdom only ever has one. */
+    public void foundCapital(Capital founded) {
+        Objects.requireNonNull(founded, "founded");
+        if (capital != null) {
+            throw new IllegalStateException("this kingdom already has a capital");
+        }
+        capital = founded;
+    }
+
+    /** Moves the capital up one level. */
+    public void expandCapital() {
+        if (capital == null) {
+            throw new IllegalStateException("this kingdom has no capital yet");
+        }
+        capital = capital.expanded();
     }
 
     public boolean isMember(UUID player) {
