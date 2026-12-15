@@ -14,6 +14,21 @@ package dev.minigame.rpg.worldgen;
  */
 public record Blueprint(Palette palette, int halfWidth, int halfLength, int wallHeight, Keep keep, GateSide gate) {
 
+    /** Half the width of everything built, corner towers included. */
+    public int footprintHalfWidth() {
+        return halfWidth + 1;
+    }
+
+    /** Half the length of everything built, corner towers included. */
+    public int footprintHalfLength() {
+        return halfLength + 1;
+    }
+
+    /** Height of the tallest part: the crowned keep or the capped towers. */
+    public int totalHeight() {
+        return Math.max(keep.height() + 2, wallHeight + 4);
+    }
+
     /** The central keep. */
     public record Keep(int halfWidth, int halfLength, int height) {
     }

@@ -13,6 +13,14 @@ public final class KingdomGenerator {
     private KingdomGenerator() {
     }
 
+    /** Claimed chunks per step of castle size; one 5x5 claim is five steps. */
+    private static final int CHUNKS_PER_STEP = 5;
+
+    /** The castle for a kingdom holding {@code claimedChunks}, growing gently as it claims more. */
+    public static Blueprint forTerritory(long seed, int claimedChunks) {
+        return generate(seed, claimedChunks / CHUNKS_PER_STEP);
+    }
+
     public static Blueprint generate(long seed, int areaChunks) {
         Random r = new Random(seed);
         Palette palette = Palettes.forSeed(seed);

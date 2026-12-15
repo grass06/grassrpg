@@ -40,6 +40,38 @@ public final class ClaimMap {
         }
     }
 
+    /** What claiming an area did: chunks newly claimed, already ours, and skipped as another kingdom's. */
+    public record AreaClaim(int claimed, int alreadyOurs, int foreign) {
+    }
+
+    /**
+     * Claim the square of chunks within {@code radius} of {@code centre} (2 = 5x5). Chunks of other
+     * kingdoms are left alone. Throws {@link IllegalStateException}, claiming nothing, if the centre
+     * itself belongs to another kingdom.
+     */
+    public synchronized AreaClaim claimArea(ChunkPos centre, int radius, UUID kingdomId) {
+        if (owner(centre).filter(o -> !o.equals(kingdomId)).isPresent()) {
+            throw new IllegalStateException("chunk " + centre + " is already claimed by another kingdom");
+        }
+        int claimed = 0;
+        int ours = 0;
+        int foreign = 0;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                UUID current = owners.putIfAbsent(
+                        new ChunkPos(centre.world(), centre.x() + dx, centre.z() + dz), kingdomId);
+                if (current == null) {
+                    claimed++;
+                } else if (current.equals(kingdomId)) {
+                    ours++;
+                } else {
+                    foreign++;
+                }
+            }
+        }
+        return new AreaClaim(claimed, ours, foreign);
+    }
+
     /** Release a chunk only if it is owned by the given kingdom. */
     public void unclaim(ChunkPos chunk, UUID kingdomId) {
         owners.remove(chunk, kingdomId);

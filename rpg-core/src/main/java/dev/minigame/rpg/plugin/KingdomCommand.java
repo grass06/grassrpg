@@ -14,6 +14,7 @@ import dev.minigame.rpg.title.Titles;
 import dev.minigame.rpg.worldgen.Blueprint;
 import dev.minigame.rpg.worldgen.KingdomBuilder;
 import dev.minigame.rpg.worldgen.KingdomGenerator;
+import dev.minigame.rpg.worldgen.SiteSurvey;
 import org.bukkit.Chunk;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -34,6 +35,9 @@ import java.util.UUID;
  * live in the services; this class only translates them to and from chat.
  */
 public final class KingdomCommand implements CommandExecutor, TabCompleter {
+
+    /** Chunks claimed in each direction from the player: 2 makes a 5x5 square, big enough for any castle. */
+    private static final int CLAIM_RADIUS = 2;
 
     private final KingdomService kingdoms;
     private final WarService wars;
@@ -98,7 +102,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                 player.sendRichMessage("<gold>You earned the title <yellow>" + Titles.FIRST_KING.displayName()
                         + "<gold> — the very first kingdom on the server.");
             }
-            player.sendRichMessage("<gray>Claim the land you're standing on with <white>/kingdom claim</white>.");
+            player.sendRichMessage("<gray>Claim the land around you with <white>/kingdom claim</white>.");
         } catch (IllegalArgumentException | IllegalStateException e) {
             player.sendRichMessage("<red>" + e.getMessage());
         }
@@ -137,9 +141,16 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         }
         ChunkPos pos = chunkOf(player);
         try {
-            claims.claim(pos, k.id());
-            player.sendRichMessage("<green>Claimed this chunk for <white>" + k.name()
-                    + "<green>. Total: <white>" + claims.count(k.id()) + " chunks.");
+            ClaimMap.AreaClaim area = claims.claimArea(pos, CLAIM_RADIUS, k.id());
+            if (area.claimed() == 0) {
+                player.sendRichMessage("<yellow>There's no free land left around here. Walk further out and claim again.");
+                return;
+            }
+            player.sendRichMessage("<green>Claimed <white>" + area.claimed() + "<green> chunks around you for <white>"
+                    + k.name() + "<green>. Total: <white>" + claims.count(k.id()) + " chunks.");
+            if (area.foreign() > 0) {
+                player.sendRichMessage("<gray>Skipped " + area.foreign() + " that belong to another kingdom.");
+            }
         } catch (IllegalStateException e) {
             player.sendRichMessage("<red>This chunk is already claimed by another kingdom.");
         }
@@ -165,13 +176,62 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             return;
         }
         // The kingdom's own id seeds its look, so it always generates the same way; size grows with land.
-        int area = Math.max(1, claims.count(k.id()));
-        Blueprint bp = KingdomGenerator.generate(k.id().getMostSignificantBits(), area);
+        Blueprint bp = KingdomGenerator.forTerritory(k.id().getMostSignificantBits(), claims.count(k.id()));
+        org.bukkit.Location site = player.getLocation();
+        site.setY(Math.floor(site.getY() + 0.2)); // paths and farmland are slightly lower than a full block
+        if (!siteIsOurs(player, k, site, bp) || !siteIsFlat(player, site, bp)) {
+            return;
+        }
         player.sendRichMessage("<gray>Raising <white>" + k.name() + "<gray> from the ground...");
-        int placed = KingdomBuilder.build(player.getWorld(), player.getLocation(), bp);
+        int placed = KingdomBuilder.build(player.getWorld(), site, bp);
         player.sendRichMessage("<green>Built your keep and walls here (<white>" + placed
                 + "<green> blocks, " + bp.palette().wall().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
                 + "). Mind the gate on the " + bp.gate().name().toLowerCase(java.util.Locale.ROOT) + " side.");
+    }
+
+    /** Refuses a site that reaches onto another kingdom's land. */
+    private boolean siteIsOurs(Player player, Kingdom k, org.bukkit.Location site, Blueprint bp) {
+        String world = player.getWorld().getName();
+        for (int cx = (site.getBlockX() - bp.footprintHalfWidth()) >> 4; cx <= (site.getBlockX() + bp.footprintHalfWidth()) >> 4; cx++) {
+            for (int cz = (site.getBlockZ() - bp.footprintHalfLength()) >> 4; cz <= (site.getBlockZ() + bp.footprintHalfLength()) >> 4; cz++) {
+                if (claims.owner(new ChunkPos(world, cx, cz)).filter(o -> !o.equals(k.id())).isPresent()) {
+                    player.sendRichMessage("<red>Your castle would stand on another kingdom's land here.");
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Refuses a site that isn't flat, telling the player what to level. */
+    private boolean siteIsFlat(Player player, org.bukkit.Location site, Blueprint bp) {
+        org.bukkit.World world = player.getWorld();
+        SiteSurvey.Ground ground = new SiteSurvey.Ground() {
+            @Override
+            public boolean solid(int x, int y, int z) {
+                var type = world.getBlockAt(x, y, z).getType();
+                return type.isSolid() && !org.bukkit.Tag.LEAVES.isTagged(type);
+            }
+
+            @Override
+            public boolean clear(int x, int y, int z) {
+                var block = world.getBlockAt(x, y, z);
+                return block.isPassable() && !block.isLiquid();
+            }
+        };
+        SiteSurvey.Result survey = SiteSurvey.survey(ground, site.getBlockX(), site.getBlockY(), site.getBlockZ(),
+                bp.footprintHalfWidth(), bp.footprintHalfLength(), bp.totalHeight());
+        if (survey.flat()) {
+            return true;
+        }
+        SiteSurvey.Spot spot = survey.nearest();
+        player.sendRichMessage("<red>The ground isn't flat enough. Your castle needs a level <white>"
+                + (2 * bp.footprintHalfWidth() + 1) + " x " + (2 * bp.footprintHalfLength() + 1)
+                + "<red> area centred on you, with nothing in the way.");
+        player.sendRichMessage("<gray>" + survey.uneven() + " of " + survey.columns() + " spots are off. The nearest is at <white>x "
+                + spot.x() + ", z " + spot.z() + "<gray> ("
+                + (spot.problem() == SiteSurvey.Problem.HOLE ? "no solid ground at your level" : "something is in the way") + ").");
+        return false;
     }
 
     private void invite(Player player, String[] args) {

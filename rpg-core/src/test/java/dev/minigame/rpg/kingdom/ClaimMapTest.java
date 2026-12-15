@@ -73,4 +73,30 @@ class ClaimMapTest {
         map.releaseAll(a);
         assertEquals(0, map.count(a));
     }
+
+    @Test
+    void claimingAnAreaTakesTheSurroundingChunksButNeverSomeoneElses() {
+        ClaimMap map = new ClaimMap();
+        java.util.UUID us = java.util.UUID.randomUUID();
+        java.util.UUID them = java.util.UUID.randomUUID();
+        map.claim(new ChunkPos("world", 12, 10), them);
+        map.claim(new ChunkPos("world", 10, 10), us);
+
+        ClaimMap.AreaClaim result = map.claimArea(new ChunkPos("world", 10, 10), 2, us);
+
+        assertEquals(new ClaimMap.AreaClaim(23, 1, 1), result);
+        assertEquals(24, map.count(us));
+        assertEquals(them, map.owner(new ChunkPos("world", 12, 10)).orElseThrow());
+        assertEquals(us, map.owner(new ChunkPos("world", 8, 12)).orElseThrow());
+        assertTrue(map.owner(new ChunkPos("world", 13, 10)).isEmpty());
+    }
+
+    @Test
+    void anAreaCannotBeClaimedFromInsideAnotherKingdom() {
+        ClaimMap map = new ClaimMap();
+        java.util.UUID us = java.util.UUID.randomUUID();
+        map.claim(new ChunkPos("world", 0, 0), java.util.UUID.randomUUID());
+        assertThrows(IllegalStateException.class, () -> map.claimArea(new ChunkPos("world", 0, 0), 2, us));
+        assertEquals(0, map.count(us), "nothing is taken");
+    }
 }
