@@ -32,7 +32,7 @@ class CastlePlanTest {
     void theLargestCapitalFitsOnOneClaim() {
         for (long seed = 0; seed < 500; seed++) {
             Blueprint bp = KingdomGenerator.forLevel(seed, City.MAX_LEVEL);
-            assertTrue(bp.footprintHalfWidth() <= 32 && bp.footprintHalfLength() <= 32, "seed " + seed);
+            assertTrue(bp.footprintHalfWidth() + Site.MARGIN <= 32 && bp.footprintHalfLength() + Site.MARGIN <= 32, "seed " + seed);
         }
     }
 
@@ -94,7 +94,7 @@ class CastlePlanTest {
     void fullyGrownCitiesAtTheMinimumDistanceNeverTouch() {
         for (long seed = 0; seed < 500; seed++) {
             Blueprint bp = KingdomGenerator.forLevel(seed, City.MAX_LEVEL);
-            assertTrue(2 * Math.max(bp.footprintHalfWidth(), bp.footprintHalfLength()) < City.MIN_DISTANCE);
+            assertTrue(2 * (Math.max(bp.footprintHalfWidth(), bp.footprintHalfLength()) + Site.MARGIN) < City.MIN_DISTANCE);
         }
     }
 }

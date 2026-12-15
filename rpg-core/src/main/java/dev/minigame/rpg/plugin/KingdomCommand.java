@@ -18,6 +18,7 @@ import dev.minigame.rpg.title.Titles;
 import dev.minigame.rpg.worldgen.Blueprint;
 import dev.minigame.rpg.worldgen.KingdomBuilder;
 import dev.minigame.rpg.worldgen.KingdomGenerator;
+import dev.minigame.rpg.worldgen.Site;
 import dev.minigame.rpg.worldgen.SiteSurvey;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
@@ -223,7 +224,11 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         }
         Blueprint bp = capital ? KingdomGenerator.forLevel(seed(k), 1)
                 : KingdomGenerator.forTown(seed(k), city.x(), city.z(), 1);
-        String refusal = siteProblem(k, site, null, bp);
+        String refusal = landProblem(k, site, bp);
+        SiteSurvey.Result survey = refusal == null ? Site.survey(site, null, bp) : null;
+        if (refusal == null) {
+            refusal = terrainProblem(site, bp, survey);
+        }
         if (refusal != null) {
             player.sendRichMessage(refusal);
             return;
@@ -239,6 +244,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             }
             k.treasury().withdraw(City.FOUNDING_COST);
         }
+        Site.level(site, survey);
         KingdomBuilder.build(site, bp);
         tellMembers(k, capital
                 ? "<gold>The capital of <white>" + k.name() + "</white> now stands at " + describe(city) + "!"
@@ -378,7 +384,11 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             return false;
         }
         Location site = new Location(world, city.x(), city.y(), city.z());
-        String refusal = siteProblem(k, site, from, to);
+        String refusal = landProblem(k, site, to);
+        SiteSurvey.Result survey = refusal == null ? Site.survey(site, from, to) : null;
+        if (refusal == null) {
+            refusal = terrainProblem(site, to, survey);
+        }
         if (refusal != null) {
             player.sendRichMessage("<yellow>There's enough money to expand " + city.name() + ", but the land isn't ready.");
             player.sendRichMessage(refusal);
@@ -386,6 +396,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                     + city.name() + "</white>.");
             return false;
         }
+        Site.level(site, survey);
         KingdomBuilder.expand(site, from, to);
         return true;
     }
@@ -417,49 +428,40 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         return "<white>" + c.x() + ", " + c.y() + ", " + c.z() + "</white>";
     }
 
-    /** Why {@code to} can't go up at {@code site} (growing from {@code from}, if not null); null if it can. */
-    private String siteProblem(Kingdom k, Location site, Blueprint from, Blueprint to) {
-        org.bukkit.World world = site.getWorld();
-        int halfX = to.footprintHalfWidth();
-        int halfZ = to.footprintHalfLength();
+    /** Why a city of this size can't stand at {@code site}, or null if all of it is on the kingdom's land. */
+    private String landProblem(Kingdom k, Location site, Blueprint bp) {
+        String world = site.getWorld().getName();
+        int halfX = bp.footprintHalfWidth() + Site.MARGIN;
+        int halfZ = bp.footprintHalfLength() + Site.MARGIN;
         for (int cx = (site.getBlockX() - halfX) >> 4; cx <= (site.getBlockX() + halfX) >> 4; cx++) {
             for (int cz = (site.getBlockZ() - halfZ) >> 4; cz <= (site.getBlockZ() + halfZ) >> 4; cz++) {
-                if (claims.owner(new ChunkPos(world.getName(), cx, cz)).filter(k.id()::equals).isEmpty()) {
+                if (claims.owner(new ChunkPos(world, cx, cz)).filter(k.id()::equals).isEmpty()) {
                     return "<red>All of the city must be on your kingdom's land, and the part around <white>x "
                             + (cx * 16 + 8) + ", z " + (cz * 16 + 8) + "</white> isn't. Claim land with "
                             + "<white>/kingdom claim</white>.";
                 }
             }
         }
-        SiteSurvey.Ground ground = new SiteSurvey.Ground() {
-            @Override
-            public boolean solid(int x, int y, int z) {
-                var block = world.getBlockAt(x, y, z);
-                return block.getType().isSolid() && !org.bukkit.Tag.LEAVES.isTagged(block.getType())
-                        && !(block.getState(false) instanceof org.bukkit.block.TileState); // never pave over a chest
-            }
+        return null;
+    }
 
-            @Override
-            public boolean clear(int x, int y, int z) {
-                var block = world.getBlockAt(x, y, z);
-                return block.isPassable() && !block.isLiquid();
-            }
-        };
-        SiteSurvey.Result survey = from == null
-                ? SiteSurvey.survey(ground, site.getBlockX(), site.getBlockY(), site.getBlockZ(), halfX, halfZ,
-                        to.totalHeight())
-                : SiteSurvey.surveyRing(ground, site.getBlockX(), site.getBlockY(), site.getBlockZ(),
-                        from.footprintHalfWidth(), from.footprintHalfLength(), halfX, halfZ, to.wallHeight() + 4);
-        if (survey.flat()) {
+    private static String terrainProblem(Location site, Blueprint bp, SiteSurvey.Result survey) {
+        if (survey.buildable()) {
             return null;
         }
         SiteSurvey.Spot spot = survey.nearest();
-        return "<red>The ground isn't flat enough. The city needs a level <white>" + (2 * halfX + 1) + " x "
-                + (2 * halfZ + 1) + "</white> area centred on <white>x " + site.getBlockX() + ", z " + site.getBlockZ()
-                + "</white>, with nothing in the way. <gray>" + survey.uneven() + " of " + survey.columns()
-                + " spots are off; the nearest is at <white>x " + spot.x() + ", z " + spot.z() + "</white> ("
-                + (spot.problem() == SiteSurvey.Problem.HOLE ? "no plain ground at y " + (site.getBlockY() - 1)
-                        : "something is in the way") + ").";
+        String why = switch (spot.problem()) {
+            case HILL -> "the ground rises more than " + SiteSurvey.MAX_RISE + " blocks";
+            case DROP -> "a hole or water more than " + SiteSurvey.MAX_DIP + " blocks deep";
+            case FLOODED -> "water or lava above floor level";
+            case BUILT_ON -> "something built or planted there";
+        };
+        return "<red>This land is too rough to build on. The city needs about <white>"
+                + (2 * (bp.footprintHalfWidth() + Site.MARGIN) + 1) + " x " + (2 * (bp.footprintHalfLength() + Site.MARGIN) + 1)
+                + "</white> blocks around <white>x " + site.getBlockX() + ", z " + site.getBlockZ()
+                + "</white>; small bumps, dips and trees are cleared for you. <gray>" + survey.problems() + " of "
+                + survey.columns() + " spots are a problem; the nearest is at <white>x " + spot.x() + ", z " + spot.z()
+                + "</white>: " + why + ".";
     }
 
     private void invite(Player player, String[] args) {
