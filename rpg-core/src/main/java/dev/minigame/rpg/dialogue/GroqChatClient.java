@@ -79,10 +79,11 @@ public final class GroqChatClient implements ChatClient {
 
     /**
      * Some models (reasoning variants) prefix the reply with a {@code <think>...</think>} block.
-     * Players should never see that, so strip it out, leaving only the spoken reply.
+     * Players should never see that, so strip it out, leaving only the spoken reply; a block cut short
+     * by the token limit leaves nothing.
      */
     static String stripReasoning(String content) {
-        return content.replaceAll("(?s)<think>.*?</think>", "").trim();
+        return content.replaceAll("(?s)<think>.*?(</think>|$)", "").trim();
     }
 
     private static String truncate(String s) {

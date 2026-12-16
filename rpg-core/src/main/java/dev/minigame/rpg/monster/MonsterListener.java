@@ -16,6 +16,7 @@ import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.Spider;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
+import io.papermc.paper.event.player.PlayerNameEntityEvent;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.CreatureSpawnEvent;
@@ -221,6 +222,11 @@ public final class MonsterListener implements Listener {
         if (monsters.isOwn(by) && monsters.isMonster(e.getEntity())) {
             e.setCancelled(true);
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onName(PlayerNameEntityEvent e) {
+        monsters.named(e.getEntity());
     }
 
     @EventHandler(ignoreCancelled = true)

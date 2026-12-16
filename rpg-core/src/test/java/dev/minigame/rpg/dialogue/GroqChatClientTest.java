@@ -36,4 +36,10 @@ class GroqChatClientTest {
         String content = "<think>the player greeted me, be warm</think>Fresh bread, just for you!";
         assertEquals("Fresh bread, just for you!", GroqChatClient.stripReasoning(content));
     }
+
+    @Test
+    void thoughtsCutShortAreNeverSpoken() {
+        assertEquals("", GroqChatClient.stripReasoning("<think>The player wants to know"));
+        assertEquals("Aye.", GroqChatClient.stripReasoning("<think>hm</think> Aye."));
+    }
 }

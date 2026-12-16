@@ -337,6 +337,13 @@ public final class Monsters {
         }
     }
 
+    /** A player has given a monster a name of its own, so our label makes way for it. */
+    void named(LivingEntity m) {
+        if (labelled.remove(m)) {
+            m.setCustomNameVisible(false);
+        }
+    }
+
     private static void unname(LivingEntity m) {
         m.customName(null);
         m.setCustomNameVisible(false);

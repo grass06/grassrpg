@@ -5,6 +5,7 @@ import dev.minigame.rpg.dialogue.ConversationHistory;
 import dev.minigame.rpg.dialogue.DialogueService;
 import dev.minigame.rpg.dialogue.NpcPersona;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -17,6 +18,7 @@ import org.bukkit.plugin.Plugin;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Runs typed player-NPC conversations. When a player is talking to an NPC, their chat is captured
@@ -53,6 +55,8 @@ public final class ConversationManager implements Listener {
         final UUID npcId;
         final ConversationHistory history;
         volatile long lastActivity;
+        /** True while the NPC is thinking of a reply, so they're asked one thing at a time. */
+        final AtomicBoolean thinking = new AtomicBoolean();
         /** Where the player stood when it began; the NPC stays put until it ends. */
         final Location place;
 
@@ -114,13 +118,20 @@ public final class ConversationManager implements Listener {
             return;
         }
         if (isFarewell(message)) {
-            // deliver a parting line, then close
+            // It's over right away, or a late parting line would end whatever conversation comes next.
+            sessions.remove(player.getUniqueId(), session);
             dispatch(player, session, message, true);
             return;
         }
         session.lastActivity = System.currentTimeMillis();
+        if (!session.thinking.compareAndSet(false, true)) {
+            Fighter.hint(player, session.persona.name() + " is still thinking...", NamedTextColor.GRAY);
+            return;
+        }
         plugin.getServer().getScheduler().runTask(plugin, () -> {
-            if (!desk.asked(player, session.npcId, session.persona.name(), message)) {
+            if (desk.asked(player, session.npcId, session.persona.name(), message)) {
+                session.thinking.set(false);
+            } else {
                 dispatch(player, session, message, false);
             }
         });
@@ -131,11 +142,15 @@ public final class ConversationManager implements Listener {
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
             String reply = dialogue.respond(session.persona, session.history.messages(), message);
             plugin.getServer().getScheduler().runTask(plugin, () -> {
+                session.thinking.set(false);
+                if (!closeAfter && sessions.get(player.getUniqueId()) != session) {
+                    return; // they left before the answer came
+                }
                 session.history.add(ChatMessage.user(message));
                 session.history.add(ChatMessage.assistant(reply));
                 player.sendRichMessage("<yellow>" + session.persona.name() + ": <white>" + sanitize(reply));
                 if (closeAfter) {
-                    end(player);
+                    player.sendRichMessage("<gray><i>You step away from the conversation.");
                 }
             });
         });

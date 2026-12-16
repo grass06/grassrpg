@@ -349,6 +349,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         if (npcs.isMerchant(event.getRightClicked())) {
             event.setCancelled(true);
             Player player = event.getPlayer();
+            quests.greet(player, null, calledName(event.getRightClicked()), "merchant");
             PlayerProfile profile = profiles.get(player.getUniqueId())
                     .orElseGet(() -> profiles.load(player.getUniqueId(), player.getName()));
             shops.open(player, profile, "Market");
@@ -356,7 +357,13 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         if (npcs.handleRightClick(event.getPlayer(), event.getRightClicked())) {
             event.setCancelled(true);
+            quests.greet(event.getPlayer(), null, calledName(event.getRightClicked()), "baker");
         }
+    }
+
+    private static String calledName(org.bukkit.entity.Entity npc) {
+        var name = npc.customName();
+        return name == null ? "Townsperson" : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(name);
     }
 
     /** Build a talking NPC's persona fresh, folding in the time of day and how it regards this player. */
