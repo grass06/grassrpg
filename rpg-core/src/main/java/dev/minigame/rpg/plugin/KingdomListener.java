@@ -1,11 +1,14 @@
 package dev.minigame.rpg.plugin;
 
+import dev.minigame.rpg.guild.GuildService;
 import dev.minigame.rpg.kingdom.ChunkPos;
 import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.ClaimRules;
 import dev.minigame.rpg.kingdom.Kingdom;
 import dev.minigame.rpg.kingdom.KingdomService;
+import dev.minigame.rpg.kingdom.SpawnZone;
 import dev.minigame.rpg.kingdom.WarService;
+import dev.minigame.rpg.kingdom.WarState;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
@@ -15,6 +18,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.Directional;
 import org.bukkit.damage.DamageType;
+import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
@@ -61,15 +65,20 @@ import java.util.UUID;
  * on claimed land, nor send lava, pistons or fire into it ({@link ClaimRules}), except an enemy kingdom during an ACTIVE war, which can lay
  * siege. Explosions only damage claimed land when a player who could build there lit them. Killing a
  * member of a kingdom you're actively at war with scores for your side, and a decided war pays out
- * via {@link WarConclusion}. Admins ({@code rpg.admin}) bypass land protection.
+ * via {@link WarConclusion}. The land around spawn is nobody's: it stays as it is and nobody fights there.
+ * Guild mates can't hurt each other either, unless their kingdoms are at war. Admins ({@code rpg.admin}) bypass land protection.
  */
 final class KingdomListener implements Listener {
 
     private final KingdomService kingdoms;
     private final ClaimMap claims;
     private final WarService wars;
+    private final SpawnZone spawn;
+    private final GuildService guilds;
 
-    KingdomListener(KingdomService kingdoms, ClaimMap claims, WarService wars) {
+    KingdomListener(KingdomService kingdoms, ClaimMap claims, WarService wars, SpawnZone spawn, GuildService guilds) {
+        this.spawn = spawn;
+        this.guilds = guilds;
         this.kingdoms = kingdoms;
         this.claims = claims;
         this.wars = wars;
@@ -83,7 +92,8 @@ final class KingdomListener implements Listener {
     }
 
     private Optional<UUID> ownerOf(Location where) {
-        return claims.owner(new ChunkPos(where.getWorld().getName(), where.getBlockX() >> 4, where.getBlockZ() >> 4));
+        ChunkPos chunk = new ChunkPos(where.getWorld().getName(), where.getBlockX() >> 4, where.getBlockZ() >> 4);
+        return spawn.guards(chunk) ? Optional.of(SpawnZone.NOBODY) : claims.owner(chunk);
     }
 
     private Optional<UUID> kingdomIdOf(UUID player) {
@@ -91,8 +101,9 @@ final class KingdomListener implements Listener {
     }
 
     private void deny(Player player, Location where) {
-        String owner = ownerOf(where).flatMap(kingdoms::byId).map(Kingdom::name).orElse("another kingdom");
-        player.sendActionBar(Component.text("This land belongs to " + owner + ".", NamedTextColor.RED));
+        UUID owner = ownerOf(where).orElse(null);
+        player.sendActionBar(Component.text(SpawnZone.NOBODY.equals(owner) ? "Spawn is protected. Walk a little further out."
+                : "This land belongs to " + kingdoms.byId(owner).map(Kingdom::name).orElse("another kingdom") + ".", NamedTextColor.RED));
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
@@ -264,6 +275,7 @@ final class KingdomListener implements Listener {
             case Player p -> p;
             case Projectile shot when shot.getShooter() instanceof Player p -> p;
             case TNTPrimed tnt when tnt.getSource() instanceof Player p -> p;
+            case AreaEffectCloud cloud when cloud.getSource() instanceof Player p -> p;
             case null, default -> null;
         };
     }
@@ -322,6 +334,32 @@ final class KingdomListener implements Listener {
             e.setCancelled(true);
             deny(e.getPlayer(), e.getRightClicked().getLocation());
         }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onFight(EntityDamageByEntityEvent e) {
+        Player attacker = culprit(e.getDamager());
+        if (!(e.getEntity() instanceof Player victim) || attacker == null || attacker.equals(victim)) {
+            return;
+        }
+        if (peaceful(attacker) || peaceful(victim)) {
+            e.setCancelled(true);
+            attacker.sendActionBar(Component.text("No fighting at spawn.", NamedTextColor.RED));
+        } else if (guilds.together(attacker.getUniqueId(), victim.getUniqueId()) && !atWar(attacker, victim)) {
+            e.setCancelled(true);
+            attacker.sendActionBar(Component.text(victim.getName() + " is in your guild.", NamedTextColor.RED));
+        }
+    }
+
+    private boolean peaceful(Player p) {
+        return ownerOf(p.getLocation()).filter(SpawnZone.NOBODY::equals).isPresent();
+    }
+
+    private boolean atWar(Player a, Player b) {
+        Optional<UUID> one = kingdomIdOf(a.getUniqueId());
+        Optional<UUID> other = kingdomIdOf(b.getUniqueId());
+        return one.isPresent() && other.isPresent() && !one.equals(other)
+                && wars.ongoingWarBetween(one.get(), other.get()).filter(w -> w.state() == WarState.ACTIVE).isPresent();
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

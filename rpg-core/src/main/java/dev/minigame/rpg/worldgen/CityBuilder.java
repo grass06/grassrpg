@@ -623,7 +623,7 @@ public final class CityBuilder {
         for (int cx = (x0 + x1) >> 4; cx <= (x0 + x2) >> 4; cx++) {
             for (int cz = (z0 + z1) >> 4; cz <= (z0 + z2) >> 4; cz++) {
                 if (!land.ours(cx, cz)) {
-                    return new Blocked("the land belongs to another kingdom", cx * 16 + 8, cz * 16 + 8);
+                    return new Blocked("the land belongs to another kingdom, or is too close to spawn", cx * 16 + 8, cz * 16 + 8);
                 }
             }
         }

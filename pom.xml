@@ -13,6 +13,7 @@
 
   <modules>
     <module>rpg-core</module>
+    <module>rpg-world</module>
   </modules>
 
   <properties>

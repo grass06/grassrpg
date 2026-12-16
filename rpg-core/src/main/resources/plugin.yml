@@ -15,6 +15,13 @@ commands:
   war:
     description: Declare and manage wars between kingdoms
     usage: /war [declare <kingdom>|accept <kingdom>|end <kingdom>|list]
+  guild:
+    description: Found and manage a guild, a band of adventurers from any kingdom
+    usage: /guild [create <tag> <name>|info [guild]|invite <player>|join [guild]|leave|members|deposit <amount>|withdraw <amount>|list|kick <player>|promote <player>|demote <player>|leader <player>|disband|chat <message>]
+    aliases: [g]
+  gc:
+    description: Talk to your guild
+    usage: /gc <message>
 permissions:
   rpg.admin:
     description: Admin/testing commands for GrassRPG

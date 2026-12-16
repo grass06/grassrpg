@@ -5,6 +5,7 @@ import dev.minigame.rpg.kingdom.City;
 import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.Kingdom;
 import dev.minigame.rpg.kingdom.KingdomService;
+import dev.minigame.rpg.kingdom.SpawnZone;
 import dev.minigame.rpg.worldgen.CityBuilder;
 import dev.minigame.rpg.worldgen.CityBuilder.Blocked;
 import dev.minigame.rpg.worldgen.CityLayout;
@@ -24,10 +25,12 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
 
@@ -66,11 +69,13 @@ public final class CityWorks {
 
     private final KingdomService kingdoms;
     private final ClaimMap claims;
+    private final SpawnZone spawn;
     private final Map<String, Job> jobs = new LinkedHashMap<>();
     /** Where the unfinished work is noted. */
     private Path file;
 
-    public CityWorks(KingdomService kingdoms, ClaimMap claims) {
+    public CityWorks(KingdomService kingdoms, ClaimMap claims, SpawnZone spawn) {
+        this.spawn = spawn;
         this.kingdoms = kingdoms;
         this.claims = claims;
     }
@@ -103,7 +108,8 @@ public final class CityWorks {
     /** A builder for a city that isn't founded yet, which may use any land that's free. */
     public CityBuilder scout(Kingdom k, City c, CityLayout layout, World world) {
         return new CityBuilder(world, c.x(), c.y(), c.z(), layout, style(k),
-                (cx, cz) -> claims.owner(new ChunkPos(c.world(), cx, cz)).filter(o -> !o.equals(k.id())).isEmpty(), Map.of()).cautious();
+                (cx, cz) -> claims.owner(new ChunkPos(c.world(), cx, cz)).filter(o -> !o.equals(k.id())).isEmpty()
+                        && !spawn.reserves(new ChunkPos(c.world(), cx, cz)), Map.of()).cautious();
     }
 
     /**
@@ -111,16 +117,33 @@ public final class CityWorks {
      * claim. Land of other kingdoms is left alone.
      */
     public void claimFor(Kingdom k, City c, CityLayout layout) {
+        for (ChunkPos chunk : landOf(c, layout)) {
+            if (!claims.isClaimed(chunk) && !spawn.reserves(chunk)) {
+                claims.claim(chunk, k.id());
+            }
+        }
+    }
+
+    /** The chunks a city has to itself, whether or not it has grown into them yet. */
+    private static Set<ChunkPos> landOf(City c, CityLayout layout) {
+        Set<ChunkPos> land = new HashSet<>();
         int rx = layout.reachX(CityLayout.WALL_LEVEL) + OUTSKIRTS;
         int rz = layout.reachZ(CityLayout.WALL_LEVEL) + OUTSKIRTS;
         for (int cx = (c.x() - rx) >> 4; cx <= (c.x() + rx) >> 4; cx++) {
             for (int cz = (c.z() - rz) >> 4; cz <= (c.z() + rz) >> 4; cz++) {
-                ChunkPos chunk = new ChunkPos(c.world(), cx, cz);
-                if (!claims.isClaimed(chunk)) {
-                    claims.claim(chunk, k.id());
-                }
+                land.add(new ChunkPos(c.world(), cx, cz));
             }
         }
+        return land;
+    }
+
+    /** How many chunks the kingdom holds besides its cities' land; these count towards its {@code ClaimLimit}. */
+    public int outerClaims(Kingdom k) {
+        Set<ChunkPos> outer = new HashSet<>(claims.claimsOf(k.id()));
+        for (City c : k.cities()) {
+            outer.removeAll(landOf(c, layout(k, c)));
+        }
+        return outer.size();
     }
 
     public boolean busy(Kingdom k, City c) {

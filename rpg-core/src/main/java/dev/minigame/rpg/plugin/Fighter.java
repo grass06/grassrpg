@@ -17,9 +17,20 @@ final class Fighter {
     private final ProfileService profiles;
     private final XpCurve curve;
 
+    private GuildCommand guilds;
+
     Fighter(ProfileService profiles, XpCurve curve) {
         this.profiles = profiles;
         this.curve = curve;
+    }
+
+    void setGuilds(GuildCommand guilds) {
+        this.guilds = guilds;
+    }
+
+    /** What a player learns from a monster worth this much, their guild's bonus included. */
+    long fromMonster(Player p, long xp) {
+        return guilds == null || xp <= 0 ? xp : guilds.withBonus(p, xp);
     }
 
     PlayerProfile profile(Player p) {
@@ -60,6 +71,9 @@ final class Fighter {
     void train(Player p, String skill, long xp) {
         if (xp <= 0) {
             return;
+        }
+        if (guilds != null) {
+            guilds.learned(p, xp);
         }
         LevelUp up = profile(p).skills().addXp(skill, xp, curve);
         if (up.leveledUp()) {

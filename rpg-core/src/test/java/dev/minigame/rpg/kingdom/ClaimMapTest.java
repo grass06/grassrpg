@@ -82,9 +82,9 @@ class ClaimMapTest {
         map.claim(new ChunkPos("world", 12, 10), them);
         map.claim(new ChunkPos("world", 10, 10), us);
 
-        ClaimMap.AreaClaim result = map.claimArea(new ChunkPos("world", 10, 10), 2, us);
+        ClaimMap.AreaClaim result = map.claimArea(new ChunkPos("world", 10, 10), 2, us, 100, c -> false);
 
-        assertEquals(new ClaimMap.AreaClaim(23, 1, 1), result);
+        assertEquals(new ClaimMap.AreaClaim(23, 1, 1, 0, 0), result);
         assertEquals(24, map.count(us));
         assertEquals(them, map.owner(new ChunkPos("world", 12, 10)).orElseThrow());
         assertEquals(us, map.owner(new ChunkPos("world", 8, 12)).orElseThrow());
@@ -92,11 +92,42 @@ class ClaimMapTest {
     }
 
     @Test
+    void theLimitAndReservedLandHold() {
+        ClaimMap map = new ClaimMap();
+        UUID us = UUID.randomUUID();
+        ClaimMap.AreaClaim result = map.claimArea(chunk(0, 0), 2, us, 9, c -> c.x() == 1);
+        assertEquals(new ClaimMap.AreaClaim(9, 0, 0, 5, 11), result);
+        assertEquals(9, map.count(us));
+        assertTrue(map.isClaimed(chunk(0, 1)) && map.isClaimed(chunk(-1, -1)), "the nearest come first");
+        assertFalse(map.isClaimed(chunk(1, 0)));
+    }
+
+    @Test
+    void theLimitGrowsWithTheKingdom() {
+        assertEquals(50, ClaimLimit.of(1, 0));
+        assertEquals(75, ClaimLimit.of(1, 1));
+        assertEquals(265, ClaimLimit.of(10, 5));
+        assertEquals(ClaimLimit.of(20, 1), ClaimLimit.of(500, 1));
+    }
+
+    @Test
+    void spawnIsGuardedCloseByAndReservedAroundThat() {
+        SpawnZone zone = new SpawnZone();
+        assertFalse(zone.reserves(chunk(0, 0)), "nowhere until it's placed");
+        zone.moveTo(chunk(10, 10));
+        assertTrue(zone.guards(chunk(13, 7)));
+        assertFalse(zone.guards(chunk(14, 10)));
+        assertTrue(zone.reserves(chunk(18, 2)));
+        assertFalse(zone.reserves(chunk(19, 10)));
+        assertFalse(zone.reserves(new ChunkPos("nether", 10, 10)));
+    }
+
+    @Test
     void anAreaCannotBeClaimedFromInsideAnotherKingdom() {
         ClaimMap map = new ClaimMap();
         java.util.UUID us = java.util.UUID.randomUUID();
         map.claim(new ChunkPos("world", 0, 0), java.util.UUID.randomUUID());
-        assertThrows(IllegalStateException.class, () -> map.claimArea(new ChunkPos("world", 0, 0), 2, us));
+        assertThrows(IllegalStateException.class, () -> map.claimArea(new ChunkPos("world", 0, 0), 2, us, 100, c -> false));
         assertEquals(0, map.count(us), "nothing is taken");
     }
 }

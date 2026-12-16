@@ -5,6 +5,7 @@ import dev.minigame.rpg.kingdom.City;
 import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.Kingdom;
 import dev.minigame.rpg.kingdom.KingdomService;
+import dev.minigame.rpg.kingdom.SpawnZone;
 import dev.minigame.rpg.monster.Scaling;
 import dev.minigame.rpg.monster.Wilds;
 import dev.minigame.rpg.worldgen.CityLayout;
@@ -36,12 +37,14 @@ final class CityWilds implements Wilds {
 
     private final KingdomService kingdoms;
     private final ClaimMap claims;
+    private final SpawnZone spawn;
     private final int blocksPerLevel;
     private List<Zone> zones = List.of();
 
-    CityWilds(KingdomService kingdoms, ClaimMap claims, int blocksPerLevel) {
+    CityWilds(KingdomService kingdoms, ClaimMap claims, SpawnZone spawn, int blocksPerLevel) {
         this.kingdoms = kingdoms;
         this.claims = claims;
+        this.spawn = spawn;
         this.blocksPerLevel = Math.max(5, blocksPerLevel);
         refresh();
     }
@@ -90,6 +93,10 @@ final class CityWilds implements Wilds {
 
     @Override
     public boolean inCity(Location at) {
+        if (at.getY() >= at.getWorld().getSpawnLocation().getY() - CELLAR
+                && spawn.guards(new ChunkPos(at.getWorld().getName(), at.getBlockX() >> 4, at.getBlockZ() >> 4))) {
+            return true;
+        }
         for (Zone z : zones) {
             if (at.getY() >= z.city.y() - CELLAR && z.distance(at.getWorld().getName(), at.getX(), at.getZ()) <= MARGIN) {
                 return true;

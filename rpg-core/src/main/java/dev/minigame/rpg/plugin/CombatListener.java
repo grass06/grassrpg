@@ -174,7 +174,7 @@ final class CombatListener implements Listener {
                 worth *= fatigue.record(id, mob.getX(), mob.getZ(), System.currentTimeMillis());
             }
             // Fighting together pays: half the XP is the same however many share the kill.
-            long xp = Math.round(Scaling.xp(level, weight) * (0.5 + 0.5 * share) * worth * (monsters.bred(mob) ? 0.3 : 1));
+            long xp = fighters.fromMonster(p, Math.round(Scaling.xp(level, weight) * (0.5 + 0.5 * share) * worth * (monsters.bred(mob) ? 0.3 : 1)));
             long coins = monsters.bred(mob) ? 0 : Math.round(Scaling.coins(level, weight) * share * worth);
             fighters.train(p, skill, xp);
             fighters.profile(p).purse().deposit(Money.ofCopper(coins));

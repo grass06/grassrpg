@@ -1,5 +1,7 @@
 package dev.minigame.rpg.persistence;
 
+import dev.minigame.rpg.guild.Guild;
+import dev.minigame.rpg.guild.GuildService;
 import dev.minigame.rpg.monster.Lairs;
 import dev.minigame.rpg.kingdom.ChunkPos;
 import dev.minigame.rpg.kingdom.City;
@@ -399,6 +401,80 @@ public final class SqliteWorldStore implements AutoCloseable {
 
     private static int[] numbers(String text) {
         return text == null ? null : java.util.Arrays.stream(text.split(",")).mapToInt(Integer::parseInt).toArray();
+    }
+
+    private static final String[] GUILDS = {"""
+            CREATE TABLE IF NOT EXISTS guilds (id TEXT PRIMARY KEY, name TEXT NOT NULL, tag TEXT NOT NULL, leader TEXT NOT NULL,
+                founded_at INTEGER NOT NULL, xp INTEGER NOT NULL, bank INTEGER NOT NULL)""", """
+            CREATE TABLE IF NOT EXISTS guild_members (guild_id TEXT NOT NULL, player_id TEXT PRIMARY KEY, rank TEXT NOT NULL)"""};
+
+    /** Persists every guild (whole-table rewrite). */
+    public synchronized void saveGuilds(GuildService guilds) {
+        try {
+            connection.setAutoCommit(false);
+            try (Statement st = connection.createStatement()) {
+                for (String table : GUILDS) {
+                    st.executeUpdate(table);
+                }
+                st.executeUpdate("DELETE FROM guilds");
+                st.executeUpdate("DELETE FROM guild_members");
+            }
+            try (PreparedStatement ps = connection.prepareStatement("INSERT INTO guilds VALUES (?, ?, ?, ?, ?, ?, ?)");
+                 PreparedStatement pm = connection.prepareStatement("INSERT OR REPLACE INTO guild_members VALUES (?, ?, ?)")) {
+                for (Guild g : guilds.all()) {
+                    ps.setString(1, g.id().toString());
+                    ps.setString(2, g.name());
+                    ps.setString(3, g.tag());
+                    ps.setString(4, g.leader().toString());
+                    ps.setLong(5, g.foundedAt().toEpochMilli());
+                    ps.setLong(6, g.xp());
+                    ps.setLong(7, g.bank().balance().copper());
+                    ps.addBatch();
+                    for (Map.Entry<UUID, Rank> e : g.members().entrySet()) {
+                        pm.setString(1, g.id().toString());
+                        pm.setString(2, e.getKey().toString());
+                        pm.setString(3, e.getValue().name());
+                        pm.addBatch();
+                    }
+                }
+                ps.executeBatch();
+                pm.executeBatch();
+            }
+            connection.commit();
+        } catch (SQLException e) {
+            rollbackQuietly();
+            throw new IllegalStateException("Could not save the guilds", e);
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // connection is unusable anyway
+            }
+        }
+    }
+
+    public synchronized void loadGuilds(GuildService guilds) {
+        Map<UUID, Map<UUID, Rank>> members = new HashMap<>();
+        try (Statement st = connection.createStatement()) {
+            for (String table : GUILDS) {
+                st.executeUpdate(table);
+            }
+            try (ResultSet rs = st.executeQuery("SELECT guild_id, player_id, rank FROM guild_members")) {
+                while (rs.next()) {
+                    members.computeIfAbsent(UUID.fromString(rs.getString(1)), g -> new HashMap<>())
+                            .put(UUID.fromString(rs.getString(2)), Rank.valueOf(rs.getString(3)));
+                }
+            }
+            try (ResultSet rs = st.executeQuery("SELECT id, name, tag, leader, founded_at, xp, bank FROM guilds")) {
+                while (rs.next()) {
+                    UUID id = UUID.fromString(rs.getString(1));
+                    guilds.restore(id, rs.getString(2), rs.getString(3), UUID.fromString(rs.getString(4)),
+                            Instant.ofEpochMilli(rs.getLong(5)), rs.getLong(6), rs.getLong(7), members.getOrDefault(id, Map.of()));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not load the guilds", e);
+        }
     }
 
     /** Persists the market's price multipliers and inflation index (whole-table rewrite). */

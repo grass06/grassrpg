@@ -1,13 +1,17 @@
 package dev.minigame.rpg.kingdom;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -40,36 +44,53 @@ public final class ClaimMap {
         }
     }
 
-    /** What claiming an area did: chunks newly claimed, already ours, and skipped as another kingdom's. */
-    public record AreaClaim(int claimed, int alreadyOurs, int foreign) {
+    /**
+     * What claiming an area did: chunks newly claimed, already ours, skipped as another kingdom's,
+     * skipped because nobody may have them, and left because the limit was reached.
+     */
+    public record AreaClaim(int claimed, int alreadyOurs, int foreign, int reserved, int overLimit) {
     }
 
     /**
-     * Claim the square of chunks within {@code radius} of {@code centre} (2 = 5x5). Chunks of other
-     * kingdoms are left alone. Throws {@link IllegalStateException}, claiming nothing, if the centre
+     * Claim the square of chunks within {@code radius} of {@code centre} (2 = 5x5), the nearest first,
+     * but no more than {@code limit} new ones. Chunks of other kingdoms and those {@code reserved} for
+     * nobody are left alone. Throws {@link IllegalStateException}, claiming nothing, if the centre
      * itself belongs to another kingdom.
      */
-    public synchronized AreaClaim claimArea(ChunkPos centre, int radius, UUID kingdomId) {
+    public synchronized AreaClaim claimArea(ChunkPos centre, int radius, UUID kingdomId, int limit, Predicate<ChunkPos> reserved) {
         if (owner(centre).filter(o -> !o.equals(kingdomId)).isPresent()) {
             throw new IllegalStateException("chunk " + centre + " is already claimed by another kingdom");
         }
+        List<ChunkPos> area = new ArrayList<>();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                area.add(new ChunkPos(centre.world(), centre.x() + dx, centre.z() + dz));
+            }
+        }
+        area.sort(Comparator.comparingInt(c -> Math.max(Math.abs(c.x() - centre.x()), Math.abs(c.z() - centre.z()))));
         int claimed = 0;
         int ours = 0;
         int foreign = 0;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                UUID current = owners.putIfAbsent(
-                        new ChunkPos(centre.world(), centre.x() + dx, centre.z() + dz), kingdomId);
-                if (current == null) {
-                    claimed++;
-                } else if (current.equals(kingdomId)) {
+        int kept = 0;
+        int over = 0;
+        for (ChunkPos chunk : area) {
+            UUID current = owners.get(chunk);
+            if (current != null) {
+                if (current.equals(kingdomId)) {
                     ours++;
                 } else {
                     foreign++;
                 }
+            } else if (reserved.test(chunk)) {
+                kept++;
+            } else if (claimed >= limit) {
+                over++;
+            } else {
+                claim(chunk, kingdomId);
+                claimed++;
             }
         }
-        return new AreaClaim(claimed, ours, foreign);
+        return new AreaClaim(claimed, ours, foreign, kept, over);
     }
 
     /** Release a chunk only if it is owned by the given kingdom. */

@@ -4,11 +4,13 @@ import dev.minigame.rpg.economy.InsufficientFundsException;
 import dev.minigame.rpg.economy.Money;
 import dev.minigame.rpg.kingdom.ChunkPos;
 import dev.minigame.rpg.kingdom.City;
+import dev.minigame.rpg.kingdom.ClaimLimit;
 import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.Kingdom;
 import dev.minigame.rpg.kingdom.KingdomService;
 import dev.minigame.rpg.kingdom.Membership;
 import dev.minigame.rpg.kingdom.Rank;
+import dev.minigame.rpg.kingdom.SpawnZone;
 import dev.minigame.rpg.kingdom.War;
 import dev.minigame.rpg.kingdom.WarOutcome;
 import dev.minigame.rpg.kingdom.WarService;
@@ -43,6 +45,10 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     /** Chunks claimed in each direction from the player: 2 makes a 5x5 square, enough for a new city. */
     private static final int CLAIM_RADIUS = 2;
 
+    private static final String MORE_LAND = "<gray>Every member brings room for <white>" + ClaimLimit.PER_MEMBER
+            + "</white> more and every level of the capital for <white>" + ClaimLimit.PER_CAPITAL_LEVEL
+            + "</white>. You can give up land you don't need with <white>/kingdom unclaim</white>.";
+
     private final SiteFinder finder;
     private final KingdomService kingdoms;
     private final WarService wars;
@@ -51,10 +57,12 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     private final Membership membership;
     private final ProfileService profiles;
     private final CityWorks works;
+    private final SpawnZone spawn;
 
     public KingdomCommand(KingdomService kingdoms, WarService wars, ClaimMap claims, TitleService titles,
                           ProfileService profiles, CityWorks works,
-                          SiteFinder finder) {
+                          SiteFinder finder, SpawnZone spawn) {
+        this.spawn = spawn;
         this.finder = finder;
         this.kingdoms = kingdoms;
         this.wars = wars;
@@ -141,7 +149,8 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         player.sendRichMessage("<gray>Founder: <white>" + founderName
                 + (titles.has(k.founder(), Titles.FIRST_KING.id()) ? " <yellow>[First King]" : ""));
         player.sendRichMessage("<gray>Members: <white>" + k.memberCount()
-                + "<gray>  Claims: <white>" + claims.count(k.id()) + " chunks");
+                + "<gray>  Land: <white>" + claims.count(k.id()) + " chunks</white>. Claimed besides its cities: <white>"
+                + works.outerClaims(k) + " of " + ClaimLimit.of(k));
         player.sendRichMessage("<gray>Treasury: <yellow>" + k.treasury().balance());
         k.capital().ifPresent(c -> player.sendRichMessage("<gray>Capital: <white>level " + c.level() + "</white> at "
                 + describe(c) + c.nextCost().map(m -> ", next level costs <yellow>" + m + "</yellow>").orElse(", fully grown")
@@ -159,13 +168,31 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         }
         ChunkPos pos = chunkOf(player);
         try {
-            ClaimMap.AreaClaim area = claims.claimArea(pos, CLAIM_RADIUS, k.id());
+            int limit = ClaimLimit.of(k);
+            int left = Math.max(0, limit - works.outerClaims(k));
+            ClaimMap.AreaClaim area = claims.claimArea(pos, CLAIM_RADIUS, k.id(), left, spawn::reserves);
+            if (area.claimed() == 0 && area.overLimit() > 0) {
+                player.sendRichMessage("<red>Your kingdom already holds all the land it can: <white>" + limit + "</white> chunks besides its cities.");
+                player.sendRichMessage(MORE_LAND);
+                return;
+            }
+            if (area.claimed() == 0 && area.reserved() > 0) {
+                player.sendRichMessage("<red>This is too close to spawn. Nobody can claim land within <white>" + SpawnZone.RESERVED * 16
+                        + "</white> blocks of it.");
+                return;
+            }
             if (area.claimed() == 0) {
                 player.sendRichMessage("<yellow>There's no free land left around here. Walk further out and claim again.");
                 return;
             }
             player.sendRichMessage("<green>Claimed <white>" + area.claimed() + "<green> chunks around you for <white>"
-                    + k.name() + "<green>. Total: <white>" + claims.count(k.id()) + " chunks.");
+                    + k.name() + "<green>. That's <white>" + works.outerClaims(k) + " of " + limit + "</white> besides its cities.");
+            if (area.overLimit() > 0) {
+                player.sendRichMessage("<yellow>" + area.overLimit() + " more didn't fit within the limit. " + MORE_LAND);
+            }
+            if (area.reserved() > 0) {
+                player.sendRichMessage("<gray>Skipped " + area.reserved() + " that are too close to spawn.");
+            }
             if (area.foreign() > 0) {
                 player.sendRichMessage("<gray>Skipped " + area.foreign() + " that belong to another kingdom.");
             }

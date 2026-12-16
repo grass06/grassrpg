@@ -65,6 +65,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private BukkitTask marketTask;
     private dev.minigame.rpg.gui.Shops shops;
     private BukkitTask conversationTimeoutTask;
+    private final dev.minigame.rpg.guild.GuildService guilds = new dev.minigame.rpg.guild.GuildService();
+    private final dev.minigame.rpg.kingdom.SpawnZone spawnZone = new dev.minigame.rpg.kingdom.SpawnZone();
+    private GuildCommand guildCommand;
 
     /** The faction id ordinary village NPCs regard the player by, until they belong to a kingdom. */
     private static final String VILLAGE_FACTION = "village";
@@ -100,6 +103,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         claims = new ClaimMap();
         kingdoms = new KingdomService(titles, claims);
         wars = new WarService();
+        // Spawn can be moved while the server runs.
+        getServer().getScheduler().runTaskTimer(this, this::findSpawn, 100L, 100L);
+        findSpawn();
         reputation = new ReputationService();
         // Price every item before saved prices load, since those only restore onto registered items.
         getLogger().info("Economy: merchants buy " + ItemPrices.registerAll(market) + " more items besides the catalog.");
@@ -109,6 +115,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             worldStore.load(kingdoms, claims, wars, titles, reputation);
             getLogger().info("Loaded " + kingdoms.count() + " kingdom(s) from storage.");
             worldStore.loadMarket(market);
+            worldStore.loadGuilds(guilds);
             int orphans = wars.endAllExcept(kingdoms.all().stream().map(dev.minigame.rpg.kingdom.Kingdom::id).toList());
             if (orphans > 0) {
                 getLogger().info("Ended " + orphans + " war(s) with kingdoms that no longer exist.");
@@ -159,11 +166,18 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             rpg.setTabCompleter(command);
         }
 
-        getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars), this);
-        CityWorks cityWorks = new CityWorks(kingdoms, claims);
+        getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars, spawnZone, guilds), this);
+        for (String name : new String[] {"guild", "gc"}) {
+            var cmd = getCommand(name);
+            if (cmd != null) {
+                cmd.setExecutor(guildCommand);
+                cmd.setTabCompleter(guildCommand);
+            }
+        }
+        CityWorks cityWorks = new CityWorks(kingdoms, claims, spawnZone);
         cityWorks.resume(getDataFolder().toPath().resolve("unfinished-cities.txt"));
         KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles, profiles, cityWorks,
-                new SiteFinder(this, cityWorks, kingdoms));
+                new SiteFinder(this, cityWorks, kingdoms), spawnZone);
         for (String name : new String[] {"kingdom", "war"}) {
             var cmd = getCommand(name);
             if (cmd != null) {
@@ -194,13 +208,21 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         getLogger().info("GrassRPG core enabled.");
     }
 
+    private void findSpawn() {
+        var at = getServer().getWorlds().get(0).getSpawnLocation();
+        spawnZone.moveTo(new dev.minigame.rpg.kingdom.ChunkPos(at.getWorld().getName(), at.getBlockX() >> 4, at.getBlockZ() >> 4));
+    }
+
     private void startMonsters() {
         Fighter fighters = new Fighter(profiles, xpCurve);
+        guildCommand = new GuildCommand(guilds, kingdoms, fighters);
+        fighters.setGuilds(guildCommand);
+        getServer().getPluginManager().registerEvents(guildCommand, this);
         monsters = new dev.minigame.rpg.monster.Monsters(this);
         monsters.clear(getServer().getWorlds());
         quests = new QuestDesk(fighters);
         conversations.setDesk(quests::asked);
-        CityWilds wilds = new CityWilds(kingdoms, claims, getConfig().getInt("monsters.blocks-per-level", 40));
+        CityWilds wilds = new CityWilds(kingdoms, claims, spawnZone, getConfig().getInt("monsters.blocks-per-level", 40));
         lairs = new dev.minigame.rpg.monster.Lairs(getServer(), monsters, wilds, (kind, level, where, by) -> {
             for (UUID id : by) {
                 Player p = getServer().getPlayer(id);
@@ -313,6 +335,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         if (worldStore != null) {
             save("kingdoms", () -> worldStore.save(kingdoms, claims, wars, titles, reputation));
+            save("guilds", () -> worldStore.saveGuilds(guilds));
             save("market", () -> worldStore.saveMarket(market));
             if (lairsLoaded) {
                 save("lairs", () -> worldStore.saveLairs(lairs.snapshot()));
