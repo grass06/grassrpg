@@ -52,8 +52,26 @@ public final class TradeService {
         if (!(condition >= 0.0 && condition <= 1.0)) {
             throw new IllegalArgumentException("condition must be between 0 and 1: " + condition);
         }
-        long asNew = terms.payout(market.quote(goodId, quantity, false)).copper();
-        return Money.ofCopper(Math.max(1, (long) (asNew * condition)));
+        return Money.ofCopper(Math.max(1, worth(market, goodId, quantity, terms, condition)));
+    }
+
+    /**
+     * How few units a merchant takes at once: as many as it takes to be worth a whole copper, or all
+     * {@code available} if even those aren't. Things worth less than that would otherwise earn more one
+     * by one than together, since any sale pays at least a copper.
+     */
+    public static int smallestSale(Market market, String goodId, int available, TradeTerms terms, double condition) {
+        requirePositive(available);
+        for (int n = 1; n < available; n++) {
+            if (worth(market, goodId, n, terms, condition) >= 1) {
+                return n;
+            }
+        }
+        return available;
+    }
+
+    private static long worth(Market market, String goodId, int quantity, TradeTerms terms, double condition) {
+        return (long) (market.total(goodId, quantity, false) * terms.sellPercent() / 100 * condition + Market.ROUNDING);
     }
 
     public static Trade buy(Purse purse, Market market, String goodId, int quantity) {

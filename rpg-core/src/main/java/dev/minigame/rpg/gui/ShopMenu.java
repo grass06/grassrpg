@@ -29,7 +29,7 @@ import java.util.Map;
 /**
  * The market screen: every {@link Goods} entry is shown with its live buy and sell price from the
  * shared {@link Market}. Left-click buys one (shift: a stack of 8), right-click sells one (shift: 8)
- * from the player's inventory. The stall only stocks the catalog, but it buys anything: clicking an
+ * from the player's inventory, or however many are worth a copper. The stall only stocks the catalog, but it buys anything: clicking an
  * item in the player's own inventory sells it. Prices walk with each unit traded and drift back over time, and the
  * shop's sell spread means buying to sell straight back always loses coin. The title is the pack's
  * shop glyph so the resource pack can draw a market-stall background.
@@ -122,7 +122,8 @@ public final class ShopMenu implements RpgMenu {
         lore.add(line("You have " + owned, NamedTextColor.GRAY));
         lore.add(Component.empty());
         lore.add(line("Left-click: buy 1  (shift: " + BULK + ")", NamedTextColor.DARK_GRAY));
-        lore.add(line("Right-click: sell 1  (shift: " + BULK + ")", NamedTextColor.DARK_GRAY));
+        int least = owned == 0 ? 1 : TradeService.smallestSale(market, good.itemId(), owned, terms, 1.0);
+        lore.add(line("Right-click: sell " + least + "  (shift: " + Math.max(least, BULK) + ")", NamedTextColor.DARK_GRAY));
         meta.lore(lore);
         icon.setItemMeta(meta);
         return icon;
@@ -141,7 +142,7 @@ public final class ShopMenu implements RpgMenu {
                     line("Trading here earns the merchants' goodwill.", NamedTextColor.DARK_GRAY),
                     Component.empty(),
                     line("The merchant buys anything! In your inventory:", NamedTextColor.YELLOW),
-                    line("Left-click: sell 1", NamedTextColor.GRAY),
+                    line("Left-click: sell 1 (cheap things by the handful)", NamedTextColor.GRAY),
                     line("Shift-click: sell the whole stack", NamedTextColor.GRAY),
                     line("Right-click: ask the price", NamedTextColor.GRAY)));
         }
@@ -206,11 +207,12 @@ public final class ShopMenu implements RpgMenu {
 
     private void sell(Player player, Goods.Good good, Material mat, int requested) {
         PlayerInventory inv = player.getInventory();
-        int quantity = Math.min(requested, count(inv, mat));
-        if (quantity <= 0) {
+        int owned = count(inv, mat);
+        if (owned <= 0) {
             player.sendRichMessage("<red>You have no " + good.displayName() + " to sell.");
             return;
         }
+        int quantity = Math.min(owned, Math.max(requested, TradeService.smallestSale(market, good.itemId(), owned, terms, 1.0)));
         inv.removeItem(new ItemStack(mat, quantity));
         Money payout = TradeService.sell(profile.purse(), market, good.itemId(), quantity, terms).amount();
         player.sendRichMessage("<green>Sold <white>" + quantity + "x " + good.displayName()
@@ -243,11 +245,12 @@ public final class ShopMenu implements RpgMenu {
         }
         Component name = Component.translatable(stack.getType().translationKey(), NamedTextColor.WHITE);
         double condition = condition(stack);
+        int least = TradeService.smallestSale(market, id, count(player.getInventory(), stack), terms, condition);
         if (ask) {
             Component price = Component.text("The merchant offers ", NamedTextColor.GRAY)
-                    .append(money(TradeService.quoteSell(market, id, 1, terms, condition)))
-                    .append(Component.text(" for 1x ")).append(name);
-            if (stack.getAmount() > 1) {
+                    .append(money(TradeService.quoteSell(market, id, least, terms, condition)))
+                    .append(Component.text(" for " + least + "x ")).append(name);
+            if (stack.getAmount() > least) {
                 price = price.append(Component.text(", or "))
                         .append(money(TradeService.quoteSell(market, id, stack.getAmount(), terms, condition)))
                         .append(Component.text(" for all " + stack.getAmount()));
@@ -266,13 +269,18 @@ public final class ShopMenu implements RpgMenu {
                             + "Shift-click to sell it anyway.")));
             return;
         }
-        int quantity = all ? stack.getAmount() : 1;
-        if (quantity == stack.getAmount()) {
+        // The clicked stack goes first; cheap things are made up to a copper's worth from the rest.
+        ItemStack kind = stack.clone();
+        int quantity = Math.max(least, all ? stack.getAmount() : 1);
+        if (quantity >= stack.getAmount()) {
             player.getInventory().setItem(slot, null);
         } else {
             ItemStack rest = stack.clone();
             rest.setAmount(stack.getAmount() - quantity);
             player.getInventory().setItem(slot, rest);
+        }
+        if (quantity > kind.getAmount()) {
+            player.getInventory().removeItem(kind.asQuantity(quantity - kind.getAmount()));
         }
         Money payout = TradeService.sell(profile.purse(), market, id, quantity, terms, condition).amount();
         player.sendMessage(Component.text("Sold ", NamedTextColor.GREEN)
@@ -313,10 +321,14 @@ public final class ShopMenu implements RpgMenu {
 
     /** Plain (un-renamed, un-enchanted) stacks of {@code mat}: what the stall's own buttons sell. */
     private static int count(PlayerInventory inv, Material mat) {
-        ItemStack plain = new ItemStack(mat);
+        return count(inv, new ItemStack(mat));
+    }
+
+    /** How many items just like {@code kind} there are. */
+    private static int count(PlayerInventory inv, ItemStack kind) {
         int n = 0;
         for (ItemStack stack : inv.getStorageContents()) {
-            if (stack != null && stack.isSimilar(plain)) {
+            if (stack != null && stack.isSimilar(kind)) {
                 n += stack.getAmount();
             }
         }

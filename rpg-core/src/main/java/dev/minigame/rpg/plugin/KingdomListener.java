@@ -9,8 +9,11 @@ import dev.minigame.rpg.kingdom.WarService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.block.Block;
-import org.bukkit.block.Container;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.Directional;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Enemy;
@@ -24,7 +27,13 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
@@ -37,15 +46,19 @@ import org.bukkit.event.hanging.HangingPlaceEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerHarvestBlockEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.world.StructureGrowEvent;
+import org.bukkit.inventory.BlockInventoryHolder;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
  * Enforces kingdom land and scores wars. Outsiders can't build, break, use buckets or open containers
- * on claimed land ({@link ClaimRules}), except an enemy kingdom during an ACTIVE war, which can lay
+ * on claimed land, nor send lava, pistons or fire into it ({@link ClaimRules}), except an enemy kingdom during an ACTIVE war, which can lay
  * siege. Explosions only damage claimed land when a player who could build there lit them. Killing a
  * member of a kingdom you're actively at war with scores for your side, and a decided war pays out
  * via {@link WarConclusion}. Admins ({@code rpg.admin}) bypass land protection.
@@ -114,10 +127,19 @@ final class KingdomListener implements Listener {
         }
     }
 
+    /** True for blocks a click can take something from, put something in, or write on. */
+    private static boolean holdsThings(Block block) {
+        Material m = block.getType();
+        return Tag.FLOWER_POTS.isTagged(m) || Tag.CAMPFIRES.isTagged(m) || Tag.CAULDRONS.isTagged(m)
+                || Tag.BEEHIVES.isTagged(m) || Tag.ALL_SIGNS.isTagged(m) || Tag.CANDLE_CAKES.isTagged(m)
+                || m == Material.COMPOSTER || m == Material.CAKE || m == Material.RESPAWN_ANCHOR
+                || block.getState(false) instanceof BlockInventoryHolder;
+    }
+
     @EventHandler(priority = EventPriority.LOW)
     public void onOpenContainer(PlayerInteractEvent e) {
         Block block = e.getClickedBlock();
-        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || block == null || !(block.getState(false) instanceof Container)) {
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || block == null || !holdsThings(block)) {
             return;
         }
         if (!allowed(e.getPlayer(), block.getLocation())) {
@@ -144,12 +166,90 @@ final class KingdomListener implements Listener {
         e.blockList().removeIf(b -> ownerOf(b.getLocation()).isPresent());
     }
 
-    /** Endermen don't carry kingdoms off, nor do zombies break down their doors. */
+    /**
+     * Endermen don't carry kingdoms off, nor do zombies break down their doors; and outsiders don't strip
+     * its logs, till its lawns or trample its fields, which isn't breaking or placing blocks either.
+     */
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
-    public void onMonsterChange(EntityChangeBlockEvent e) {
-        if (e.getEntity() instanceof Enemy && ownerOf(e.getBlock().getLocation()).isPresent()) {
+    public void onChange(EntityChangeBlockEvent e) {
+        Location where = e.getBlock().getLocation();
+        Player who = culprit(e.getEntity());
+        if (who != null ? !allowed(who, where) : e.getEntity() instanceof Enemy && ownerOf(where).isPresent()) {
             e.setCancelled(true);
         }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onPick(PlayerHarvestBlockEvent e) {
+        if (!allowed(e.getPlayer(), e.getHarvestedBlock().getLocation())) {
+            e.setCancelled(true);
+            deny(e.getPlayer(), e.getHarvestedBlock().getLocation());
+        }
+    }
+
+    // What's set going outside a kingdom mustn't reach into it: lava, pistons, dispensers, fire, trees.
+
+    /** True if something standing at {@code from} may change the block at {@code to}. */
+    private boolean reaches(Block from, Block to) {
+        if (from.getX() >> 4 == to.getX() >> 4 && from.getZ() >> 4 == to.getZ() >> 4) {
+            return true; // the same chunk, as nearly always
+        }
+        Optional<UUID> owner = ownerOf(to.getLocation());
+        return owner.isEmpty() || ClaimRules.canModify(owner, ownerOf(from.getLocation()), wars);
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onFlow(BlockFromToEvent e) {
+        if (!reaches(e.getBlock(), e.getToBlock())) {
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onPush(BlockPistonExtendEvent e) {
+        if (!reaches(e.getBlock(), e.getBlock().getRelative(e.getDirection())) || !moves(e.getBlock(), e.getBlocks(), e.getDirection())) {
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onPull(BlockPistonRetractEvent e) {
+        if (!moves(e.getBlock(), e.getBlocks(), e.getDirection())) {
+            e.setCancelled(true);
+        }
+    }
+
+    private boolean moves(Block piston, List<Block> blocks, BlockFace way) {
+        return blocks.stream().allMatch(b -> reaches(piston, b) && reaches(piston, b.getRelative(way)));
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onDispense(BlockDispenseEvent e) {
+        if (e.getBlock().getBlockData() instanceof Directional d && !reaches(e.getBlock(), e.getBlock().getRelative(d.getFacing()))) {
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onIgnite(BlockIgniteEvent e) {
+        Player who = e.getPlayer() != null ? e.getPlayer() : culprit(e.getIgnitingEntity());
+        if (who != null ? !allowed(who, e.getBlock().getLocation())
+                : e.getIgnitingBlock() != null && !reaches(e.getIgnitingBlock(), e.getBlock())) {
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onBurn(BlockBurnEvent e) {
+        if (e.getIgnitingBlock() != null && !reaches(e.getIgnitingBlock(), e.getBlock())) {
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onGrow(StructureGrowEvent e) {
+        Block root = e.getLocation().getBlock();
+        e.getBlocks().removeIf(b -> !reaches(root, b.getBlock()));
     }
 
     // Item frames, paintings and armour stands are entities, so breaking and placing blocks doesn't cover them.

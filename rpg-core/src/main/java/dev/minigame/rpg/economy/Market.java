@@ -20,6 +20,7 @@ public final class Market {
     private static final double UNIT_ELASTICITY = 0.01;   // each unit traded moves the price ~1%
     private static final double DECAY = 0.05;             // fraction of the gap to base closed per tick
     private static final double SETTLED = 1e-6;           // closer to base than this isn't worth saving
+    static final double ROUNDING = 1e-6;          // forgives 49.9999999 for 50
     private static final double INFLATION_BASE = 1_000_000_000.0; // copper minted per ~unit of inflation
 
     private static final class Good {
@@ -76,17 +77,28 @@ public final class Market {
      * The total for trading {@code quantity} units one at a time — each unit moving the price before
      * the next — without changing the market. Buying walks the price up, selling walks it down, so a
      * large order pays (or earns) progressively worse prices instead of one flat rate.
+     *
+     * <p>Rounding always favours the merchant: a bought unit costs at least a copper, and a sold one
+     * counts for its exact value where that is less than the rounded price. Otherwise goods worth about
+     * a copper could be had for nothing and sold for something.
      */
     public Money quote(String id, int quantity, boolean buying) {
+        return Money.ofCopper((long) (total(id, quantity, buying) + ROUNDING));
+    }
+
+    /** {@link #quote} in copper, fractions and all. */
+    double total(String id, int quantity, boolean buying) {
         requirePositive(quantity);
         Good g = require(id);
         double m = g.multiplier;
-        long total = 0;
+        double total = 0;
         for (int i = 0; i < quantity; i++) {
-            total += Math.round(g.base.copper() * m * inflationIndex);
+            double exact = g.base.copper() * m * inflationIndex;
+            long rounded = Math.round(exact);
+            total += buying ? Math.max(1, rounded) : Math.min(exact, Math.max(1, rounded));
             m = clampMultiplier(m * (buying ? 1.0 + UNIT_ELASTICITY : 1.0 - UNIT_ELASTICITY));
         }
-        return Money.ofCopper(total);
+        return total;
     }
 
     /**
