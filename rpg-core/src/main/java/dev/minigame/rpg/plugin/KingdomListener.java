@@ -161,6 +161,31 @@ final class KingdomListener implements Listener {
         }
     }
 
+    /** Boats, carts, armour stands and end crystals stay off land you couldn't build on. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onPlaceEntity(org.bukkit.event.entity.EntityPlaceEvent e) {
+        Player p = e.getPlayer();
+        if (p != null && !allowed(p, e.getEntity().getLocation())) {
+            e.setCancelled(true);
+            deny(p, e.getEntity().getLocation());
+        }
+    }
+
+    /** And so do carriages, which nobody but their owner could take away again. */
+    @EventHandler(priority = EventPriority.LOW)
+    public void onPlaceCarriage(PlayerInteractEvent e) {
+        Block block = e.getClickedBlock();
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || block == null
+                || dev.minigame.rpg.carriage.CarriageItem.in(e.getItem()) == null) {
+            return;
+        }
+        Location at = block.getRelative(e.getBlockFace()).getLocation();
+        if (!allowed(e.getPlayer(), at)) {
+            e.setCancelled(true);
+            deny(e.getPlayer(), at);
+        }
+    }
+
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onExplode(EntityExplodeEvent e) {
         Player igniter = null;
