@@ -79,7 +79,7 @@ public final class Appraiser {
         raw(1500, "ancient_debris", "netherite_scrap", "trident");
         raw(3000, "heavy_core");
         raw(5000, "nether_star", "enchanted_golden_apple");
-        raw(8000, "elytra");
+        raw(50_000, "elytra"); // only one void ship in fifty has one
         raw(20000, "dragon_egg");
     }
 

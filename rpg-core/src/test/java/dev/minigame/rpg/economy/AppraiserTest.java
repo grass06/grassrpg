@@ -76,6 +76,11 @@ class AppraiserTest {
     }
 
     @Test
+    void anElytraPaysLikeTheRareFindItIs() {
+        assertEquals(50_000, appraise(List.of(), "elytra").get("minecraft:elytra"));
+    }
+
+    @Test
     void familiesOfItemsShareAPrice() {
         Map<String, Long> v = appraise(List.of(), "birch_log", "stripped_birch_log", "deepslate_diamond_ore", "diamond_ore",
                 "music_disc_cat", "lava_bucket");
