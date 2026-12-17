@@ -50,6 +50,8 @@ final class Crowns {
     private static final int BETWEEN = 40;
     /** And between them and land that players have claimed, so there's room left for a kingdom of their own to grow. */
     private static final int ROOM = 250;
+    /** No city reaches further than this from its middle, so others needn't be looked at closely. */
+    private static final int FURTHEST = 160;
 
     private record Square(String world, int x, int z) {
     }
@@ -91,17 +93,20 @@ final class Crowns {
     private final CityWorks works;
     private final Regions regions;
     private final CrownLedger ledger;
+    /** Writes down all kingdoms, off the main thread. */
+    private final Runnable save;
     private final Map<Square, CompletableFuture<CrownPlan>> plans = new HashMap<>();
     private final Map<String, Optional<Lay>> lays = new HashMap<>();
     private Attempt current;
 
-    Crowns(Plugin plugin, KingdomService kingdoms, ClaimMap claims, CityWorks works, Regions regions, CrownLedger ledger) {
+    Crowns(Plugin plugin, KingdomService kingdoms, ClaimMap claims, CityWorks works, Regions regions, CrownLedger ledger, Runnable save) {
         this.plugin = plugin;
         this.kingdoms = kingdoms;
         this.claims = claims;
         this.works = works;
         this.regions = regions;
         this.ledger = ledger;
+        this.save = save;
     }
 
     static String ruler(Kingdom k) {
@@ -307,8 +312,11 @@ final class Crowns {
             builder.prepare(city.level());
             return new Verdict(city, layout, builder, trouble(builder, layout, city.level()));
         };
-        // Chests and the like can't be looked at from there, in the rare case that there are any.
-        a.verdict = CompletableFuture.supplyAsync(look).exceptionallyAsync(e -> look.get(), Bukkit.getScheduler().getMainThreadExecutor(plugin));
+        // Should something not bear being looked at from there after all, it's done the slow way.
+        a.verdict = CompletableFuture.supplyAsync(look).exceptionallyAsync(e -> {
+            plugin.getLogger().log(java.util.logging.Level.WARNING, "Looking at the land for " + city.name() + " again", e);
+            return look.get();
+        }, Bukkit.getScheduler().getMainThreadExecutor(plugin));
     }
 
     /** The castle doesn't fit, and won't with fewer districts around it either. */
@@ -332,6 +340,7 @@ final class Crowns {
         v.builder.buildCastle();
         works.start(k, v.city, v.builder, a.land);
         a.founded = v.city.name();
+        save.run(); // or after a crash nobody would know whose city this is
     }
 
     private static Blocked trouble(CityBuilder builder, CityLayout layout, int level) {
@@ -350,6 +359,10 @@ final class Crowns {
     /** True if there's a city or players' land too near by now. */
     private boolean crowded(World world, Spot spot) {
         int reach = CrownPlan.reach(spot.districts()) + BETWEEN;
+        // Nor does a city go up around somebody who's standing there.
+        if (world.getPlayers().stream().anyMatch(p -> Math.abs(p.getX() - spot.x()) < reach && Math.abs(p.getZ() - spot.z()) < reach)) {
+            return true;
+        }
         int room = CrownPlan.reach(spot.districts()) + ROOM;
         for (Kingdom k : kingdoms.all()) {
             if (!k.natural() && claims.claimsOf(k.id()).stream().anyMatch(c -> c.world().equals(world.getName())
@@ -357,6 +370,9 @@ final class Crowns {
                 return true;
             }
             for (City c : k.cities()) {
+                if (Math.abs(c.x() - spot.x()) > reach + FURTHEST || Math.abs(c.z() - spot.z()) > reach + FURTHEST) {
+                    continue;
+                }
                 CityLayout layout = CityWorks.layout(k, c);
                 if (c.world().equals(world.getName()) && Math.abs(c.x() - spot.x()) < reach + layout.reachX(City.MAX_LEVEL)
                         && Math.abs(c.z() - spot.z()) < reach + layout.reachZ(City.MAX_LEVEL)) {

@@ -211,6 +211,11 @@ final class KingdomListener implements Listener {
         return owner.isEmpty() || ClaimRules.canModify(owner, ownerOf(from.getLocation()), wars);
     }
 
+    /** Spawn and the old kingdoms: nobody lives there who could put out a fire, or who'd build with pistons. */
+    private boolean kept(Block b) {
+        return ownerOf(b.getLocation()).filter(o -> SpawnZone.NOBODY.equals(o) || Kingdom.isNatural(o)).isPresent();
+    }
+
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onFlow(BlockFromToEvent e) {
         if (!reaches(e.getBlock(), e.getToBlock())) {
@@ -233,13 +238,17 @@ final class KingdomListener implements Listener {
     }
 
     private boolean moves(Block piston, List<Block> blocks, BlockFace way) {
-        return blocks.stream().allMatch(b -> reaches(piston, b) && reaches(piston, b.getRelative(way)));
+        return !kept(piston) && blocks.stream().allMatch(b -> reaches(piston, b) && reaches(piston, b.getRelative(way))
+                && !kept(b) && !kept(b.getRelative(way)));
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onDispense(BlockDispenseEvent e) {
-        if (e.getBlock().getBlockData() instanceof Directional d && !reaches(e.getBlock(), e.getBlock().getRelative(d.getFacing()))) {
-            e.setCancelled(true);
+        if (e.getBlock().getBlockData() instanceof Directional d) {
+            Block target = e.getBlock().getRelative(d.getFacing());
+            if (kept(target) || !reaches(e.getBlock(), target)) {
+                e.setCancelled(true);
+            }
         }
     }
 
@@ -247,14 +256,14 @@ final class KingdomListener implements Listener {
     public void onIgnite(BlockIgniteEvent e) {
         Player who = e.getPlayer() != null ? e.getPlayer() : culprit(e.getIgnitingEntity());
         if (who != null ? !allowed(who, e.getBlock().getLocation())
-                : e.getIgnitingBlock() != null && !reaches(e.getIgnitingBlock(), e.getBlock())) {
+                : kept(e.getBlock()) || e.getIgnitingBlock() != null && !reaches(e.getIgnitingBlock(), e.getBlock())) {
             e.setCancelled(true);
         }
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onBurn(BlockBurnEvent e) {
-        if (e.getIgnitingBlock() != null && !reaches(e.getIgnitingBlock(), e.getBlock())) {
+        if (kept(e.getBlock()) || e.getIgnitingBlock() != null && !reaches(e.getIgnitingBlock(), e.getBlock())) {
             e.setCancelled(true);
         }
     }

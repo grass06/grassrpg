@@ -113,7 +113,7 @@ final class CrownWars implements Listener {
         }
     }
 
-    private record Raid(Set<Mob> raiders, int until) {
+    private record Raid(War war, Set<Mob> raiders, int until) {
     }
 
     private final KingdomService kingdoms;
@@ -188,7 +188,7 @@ final class CrownWars implements Listener {
         }
         raids.removeIf(r -> {
             r.raiders.removeIf(m -> !m.isValid());
-            if (now < r.until && !r.raiders.isEmpty()) {
+            if (now < r.until && !r.raiders.isEmpty() && r.war.state() == WarState.ACTIVE) {
                 return false;
             }
             r.raiders.forEach(monsters::remove);
@@ -485,7 +485,7 @@ final class CrownWars implements Listener {
             }
         }
         if (!raiders.isEmpty()) {
-            raids.add(new Raid(raiders, now + RAID_LASTS));
+            raids.add(new Raid(w, raiders, now + RAID_LASTS));
             target.playSound(target.getLocation(), Sound.EVENT_RAID_HORN, 30f, 1.2f);
             target.sendRichMessage("<red>Raiders from <white>" + k.name() + "</white> have found you!");
         }

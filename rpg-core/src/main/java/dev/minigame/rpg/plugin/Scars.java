@@ -9,7 +9,9 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Container;
+import org.bukkit.block.Sign;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.block.sign.Side;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -39,6 +41,10 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 
 /**
  * What war does to the cities of kingdoms that were always there, so that their people can put it right
@@ -50,6 +56,7 @@ final class Scars implements Listener {
     static final int PERIOD = 40;
     /** Nothing is put back with a player this near, so nobody gets walled in or sees it happen. */
     private static final int OUT_OF_SIGHT = 40;
+    private static final int CHUNKS_PER_RUN = 4;
     /** Below this are only caves, where lava and water flow by themselves. */
     private static final int CELLARS = 40;
     private static final BlockFace[] SIDES = {BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST};
@@ -75,7 +82,7 @@ final class Scars implements Listener {
         }
         try {
             for (String line : Files.readAllLines(file)) {
-                String[] p = line.split("\t");
+                String[] p = line.split("\t", 5);
                 if (p.length == 5) {
                     Spot s = new Spot(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
                     before.computeIfAbsent(new ChunkPos(p[0], s.x >> 4, s.z >> 4), c -> new HashMap<>()).put(s, p[4]);
@@ -114,8 +121,43 @@ final class Scars implements Listener {
     }
 
     private void note(Block b, BlockData was) {
+        note(b, was.getAsString());
+    }
+
+    private void note(Block b, String was) {
         changed |= before.computeIfAbsent(chunk(b), c -> new HashMap<>())
-                .putIfAbsent(new Spot(b.getX(), b.getY(), b.getZ()), was.getAsString()) == null;
+                .putIfAbsent(new Spot(b.getX(), b.getY(), b.getZ()), was) == null;
+    }
+
+    /** A block the way it's written down: its data, and for a sign what each line says. */
+    private static String describe(Block b) {
+        String data = b.getBlockData().getAsString();
+        return !(b.getState(false) instanceof Sign sign) ? data : data + "\t" + sign.getSide(Side.FRONT).lines().stream()
+                .map(GsonComponentSerializer.gson()::serialize).collect(Collectors.joining("\t"));
+    }
+
+    /** False for what somebody has put there since the war began. */
+    private boolean original(Block b) {
+        String was = before.getOrDefault(chunk(b), Map.of()).get(new Spot(b.getX(), b.getY(), b.getZ()));
+        return was == null || was.split("[\\[\t]", 2)[0].equals(b.getType().getKey().toString());
+    }
+
+    // It will all be put back, so nobody gets to keep it as well.
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPlunder(BlockBreakEvent e) {
+        if (matters(e.getBlock()) && original(e.getBlock())) {
+            e.setDropItems(false);
+            e.setExpToDrop(0);
+            e.getPlayer().sendActionBar(Component.text("It falls to rubble.", NamedTextColor.GRAY));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onShatter(EntityExplodeEvent e) {
+        if (e.blockList().stream().anyMatch(this::matters)) {
+            e.setYield(0);
+        }
     }
 
     /** Remembers a block and whatever may hang from it, stand on it or be its other half. */
@@ -123,11 +165,11 @@ final class Scars implements Listener {
         if (!matters(b)) {
             return;
         }
-        note(b, b.getBlockData());
+        note(b, describe(b));
         for (BlockFace f : SIDES) {
             Block next = b.getRelative(f);
             if (!next.isEmpty() && !next.getType().isOccluding() && matters(next)) {
-                note(next, next.getBlockData());
+                note(next, describe(next));
             }
         }
     }
@@ -182,17 +224,24 @@ final class Scars implements Listener {
 
     /** Puts right the loaded land of kingdoms that are at peace again, where nobody is looking. */
     void mend() {
-        for (Iterator<Map.Entry<ChunkPos, Map<Spot, String>>> i = before.entrySet().iterator(); i.hasNext(); ) {
+        int done = 0;
+        for (Iterator<Map.Entry<ChunkPos, Map<Spot, String>>> i = before.entrySet().iterator(); i.hasNext() && done < CHUNKS_PER_RUN; ) {
             var e = i.next();
             ChunkPos c = e.getKey();
             World world = Bukkit.getWorld(c.world());
             if (world == null || !world.isChunkLoaded(c.x(), c.z()) || claims.owner(c).filter(fighting).isPresent() || watched(world, c)) {
                 continue;
             }
-            e.getValue().entrySet().stream().sorted(Comparator.comparingInt(s -> s.getKey().y))
-                    .forEach(s -> restore(world.getBlockAt(s.getKey().x, s.getKey().y, s.getKey().z), s.getValue()));
             i.remove();
             changed = true;
+            done++;
+            e.getValue().entrySet().stream().sorted(Comparator.comparingInt(s -> s.getKey().y)).forEach(s -> {
+                try {
+                    restore(world.getBlockAt(s.getKey().x, s.getKey().y, s.getKey().z), s.getValue());
+                } catch (RuntimeException broken) { // a block this version of the game doesn't know, say
+                    log.log(Level.WARNING, "Could not put back " + s, broken);
+                }
+            });
         }
     }
 
@@ -205,8 +254,9 @@ final class Scars implements Listener {
         return false;
     }
 
-    private static void restore(Block b, String data) {
-        BlockData was = Bukkit.createBlockData(data);
+    private static void restore(Block b, String description) {
+        String[] parts = description.split("\t");
+        BlockData was = Bukkit.createBlockData(parts[0]);
         if (b.getBlockData().equals(was)) {
             return;
         }
@@ -220,5 +270,11 @@ final class Scars implements Listener {
             box.getInventory().clear();
         }
         b.setBlockData(was, false);
+        if (parts.length > 1 && b.getState() instanceof Sign sign) {
+            for (int line = 0; line < parts.length - 1; line++) {
+                sign.getSide(Side.FRONT).line(line, GsonComponentSerializer.gson().deserialize(parts[line + 1]));
+            }
+            sign.update(false, false);
+        }
     }
 }

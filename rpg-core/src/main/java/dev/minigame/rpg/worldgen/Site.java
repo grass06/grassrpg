@@ -9,11 +9,11 @@ import org.bukkit.block.Block;
 import org.bukkit.block.TileState;
 import org.bukkit.block.data.BlockData;
 
-import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** The world side of {@link SiteSurvey}: tells it what blocks are, and does the digging and filling. */
 public final class Site {
@@ -88,8 +88,15 @@ public final class Site {
         return (long) c.x() << 32 | c.z() & 0xFFFFFFFFL;
     }
 
-    /** What's known of a material alone; the rest depends on the block. */
-    private static final Map<Material, Kind> KNOWN = new EnumMap<>(Material.class);
+    /** What's known of a material alone; the rest depends on the block. Cities are planned on several threads. */
+    private static final Map<Material, Kind> KNOWN = new ConcurrentHashMap<>();
+    /** Whether blocks of a material have more to them than their data, like chests and signs. */
+    private static final Map<Material, Boolean> TILE = new ConcurrentHashMap<>();
+
+    /** Found out without looking at the block itself, which only the main thread may do. */
+    private static boolean isTile(Material type) {
+        return TILE.computeIfAbsent(type, t -> t.createBlockData().createBlockState() instanceof TileState);
+    }
 
     /** What a block is to somebody who wants to build there. */
     public static Kind kindOf(Block block) {
@@ -124,7 +131,7 @@ public final class Site {
                 || Tag.BASE_STONE_NETHER.isTagged(type) || type.name().endsWith("_ORE")) {
             return Kind.GROUND;
         }
-        if (Tag.CROPS.isTagged(type) || block.getState(false) instanceof TileState) {
+        if (Tag.CROPS.isTagged(type) || isTile(type)) {
             return Kind.PROTECTED;
         }
         return type == Material.SNOW || block.isPassable() ? Kind.PLANT : Kind.BUILT;
