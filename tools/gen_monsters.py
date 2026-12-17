@@ -22,6 +22,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_npc_props as props  # noqa: E402
 import gen_npc_skins as skins  # noqa: E402
+import monster_natives as natives  # noqa: E402
 from gen_npc_props import ASSETS, ROOT, box  # noqa: E402
 from gen_npc_skins import Character, noise, shade, write_png  # noqa: E402
 
@@ -135,7 +136,7 @@ class BanditKing(Character):
         return shade(self.PLATE, 1.1) if face == "front" and 3 <= y <= 5 else None
 
 
-SKINS = {f"bandit_{t}": Bandit(t) for t in range(3)} | {f"brute_{t}": Brute(t) for t in range(3)} | {"bandit_king": BanditKing()}
+SKINS = {f"bandit_{t}": Bandit(t) for t in range(3)} | {f"brute_{t}": Brute(t) for t in range(3)} | {"bandit_king": BanditKing()} | natives.SKINS
 
 # ---------------------------------------------------------------- models
 
@@ -258,7 +259,12 @@ HAT = {
     ],
 }
 
-GLOWING = {"eye", "glow"}
+MATERIALS |= natives.MATERIALS
+_beasts, _weapons, _hats = natives.build(c, mid, turn, BEAST)
+BEAST |= _beasts
+WEAPON |= _weapons
+HAT |= _hats
+GLOWING = {"eye"} | {m for m in MATERIALS if m.startswith("glow")}
 
 
 def texture(name, base):
@@ -267,9 +273,9 @@ def texture(name, base):
     for y in range(16):
         for x in range(16):
             k = 0.86 + 0.26 * noise(x, y, seed)
-            if name.startswith("fur"):
+            if name.startswith("fur") or "fur" in name or name.startswith(("hyena", "panther", "yeti")):
                 k = 0.82 + 0.34 * noise(x, y // 3, seed)  # strands
-            elif name.startswith(("rock", "moss")):
+            elif name.startswith(("rock", "moss", "troll", "magma")):
                 k = 0.78 + 0.22 * noise(x // 3, y // 3, seed) + 0.16 * noise(x, y, seed)
             elif name == "wood":
                 k = 0.82 + 0.3 * noise(x, y // 6, seed)
@@ -355,18 +361,34 @@ def main():
 
     size = 260
     views = []
-    for beast, scale, centre in (("wolf", 150, 0.6), ("colossus", 75, 1.5)):
-        parts = [(BEAST[m], x, y, z) for m, x, y, z in LIMBS[beast]]
-        views += [render(parts, size, scale, a, centre) for a in (0.6, -1.3)]
-    views += [render([(WEAPON[w], 0, 0, 0)], size, 110, 0.5, 0.2) for w in WEAPON]
-    views += [render([(HAT[h], 0, 0, 0)], size, 120, 0.5, 0.2) for h in HAT]
-    for who in ("bandit_0", "bandit_1", "brute_2", "bandit_king"):
-        flat = skins.front_view(skins.paint(SKINS[who]), False)
-        views.append([[(flat[y // 8][(x - 66) // 8] if 0 <= (x - 66) // 8 < 16 and y // 8 < 32 else None) or (40, 44, 52, 255)
-                       for x in range(size)] for y in range(size)])
-    rows = [views[i:i + 4] for i in range(0, len(views), 4)]
+    for beast, prefix, scale, centre in (("wolf", "wolf", 150, 0.6), ("wolf", "hyena", 150, 0.6), ("wolf", "icewolf", 150, 0.6), ("wolf", "panther", 150, 0.6),
+                                         ("colossus", "colossus", 75, 1.5), ("colossus", "yeti", 75, 1.5), ("colossus", "troll", 75, 1.5),
+                                         ("colossus", "magma", 75, 1.5)):
+        parts = [(BEAST[m.replace(beast, prefix, 1)], x, y, z) for m, x, y, z in LIMBS[beast]]
+        views.append(render(parts, size, scale, 0.6, centre))
+    flip = [dict(e, **{"from": [16 - e["to"][0], *e["from"][1:]], "to": [16 - e["from"][0], *e["to"][1:]]}) for e in BEAST["scorpion_leg"]]
+    parts = [(BEAST[m], x, y, z) for m, x, y, z in natives.SCORPION_LIMBS]
+    parts += [(BEAST["scorpion_leg"], 0.3, 0.4, z) for z in (0.25, 0, -0.25)] + [(flip, -0.3, 0.4, z) for z in (0.25, 0, -0.25)]
+    views += [render(parts, size, 130, a, 0.6) for a in (0.6, -1.3)]
+    views += [render([(WEAPON[w], 0, 0, 0)], size, 100, 0.5, 0.3) for w in WEAPON]
+    views += [render([(HAT[h], 0, 0, 0)], size, 100, 0.5, 0.3) for h in HAT]
+    for who in SKINS:
+        if who.endswith(("_1", "_2")) and not who.startswith("elf"):
+            continue
+        tile = [[(40, 44, 52, 255)] * size for _ in range(size)]
+        for n, over in enumerate((False, True)):
+            flat = skins.front_view(skins.paint(SKINS[who]), over)
+            for y in range(size):
+                for x in range(130):
+                    u, v = (x - 8) // 7, y // 7
+                    if 0 <= u < 16 and v < 32 and flat[v][u]:
+                        tile[y][x + 130 * n] = flat[v][u]
+        views.append(tile)
+    blank = [[(40, 44, 52, 255)] * size for _ in range(size)]
+    views += [blank] * (-len(views) % 8)
+    rows = [views[i:i + 8] for i in range(0, len(views), 8)]
     sheet = [sum((v[y] for v in row), []) for row in rows for y in range(size)]
-    write_png(os.path.join(ROOT, "dist", "monsters-preview.png"), size * 4, size * len(rows), sheet)
+    write_png(os.path.join(ROOT, "dist", "monsters-preview.png"), size * 8, size * len(rows), sheet)
     print(f"Wrote {len(SKINS)} skins, {len(BEAST)} limbs, {len(WEAPON)} weapons and {len(HAT)} hats")
 
 

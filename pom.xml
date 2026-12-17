@@ -12,8 +12,8 @@
   <description>Open-world RPG for the grass network (working title)</description>
 
   <modules>
-    <module>rpg-core</module>
     <module>rpg-world</module>
+    <module>rpg-core</module>
   </modules>
 
   <properties>

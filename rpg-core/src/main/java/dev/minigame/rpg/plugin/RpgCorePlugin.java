@@ -223,7 +223,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         quests = new QuestDesk(fighters);
         conversations.setDesk(quests::asked);
         CityWilds wilds = new CityWilds(kingdoms, claims, spawnZone, getConfig().getInt("monsters.blocks-per-level", 40));
-        lairs = new dev.minigame.rpg.monster.Lairs(getServer(), monsters, wilds, (kind, level, where, by) -> {
+        var regions = CountryRegions.find(getServer());
+        lairs = new dev.minigame.rpg.monster.Lairs(getServer(), monsters, wilds, regions, (kind, level, where, by) -> {
             for (UUID id : by) {
                 Player p = getServer().getPlayer(id);
                 if (p == null) {
@@ -236,7 +237,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 quests.progress(p, dev.minigame.rpg.quest.Quest.Type.LAIR, QuestDesk.counts(kind));
             }
         });
-        quests.setLairs(lairs);
+        quests.setCountry(lairs, regions);
         if (worldStore != null) {
             try {
                 lairs.restore(worldStore.loadLairs());
@@ -245,16 +246,19 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 getLogger().severe("Could not load the lairs: " + e.getMessage());
             }
         }
-        var listener = new dev.minigame.rpg.monster.MonsterListener(this, monsters, wilds);
+        var listener = new dev.minigame.rpg.monster.MonsterListener(this, monsters, wilds, regions);
         listener.adoptAll();
         CombatListener combat = new CombatListener(monsters, lairs, quests, fighters);
         getServer().getPluginManager().registerEvents(listener, this);
         getServer().getPluginManager().registerEvents(combat, this);
+        getServer().getPluginManager().registerEvents(new dev.minigame.rpg.monster.Stings(this, monsters), this);
         var scheduler = getServer().getScheduler();
         scheduler.runTaskTimer(this, monsters::tick, 1L, 1L);
         if (getConfig().getBoolean("monsters.lairs", true)) {
             scheduler.runTaskTimer(this, lairs::tick, 40L, 20L);
         }
+        scheduler.runTaskTimer(this, listener::roam, dev.minigame.rpg.monster.MonsterListener.ROAM_PERIOD,
+                dev.minigame.rpg.monster.MonsterListener.ROAM_PERIOD);
         scheduler.runTaskTimer(this, quests::tick, 20L, 20L);
         scheduler.runTaskTimer(this, wilds::refresh, 100L, 100L);
         scheduler.runTaskTimer(this, combat::sweep, 1200L, 1200L);

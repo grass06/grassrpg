@@ -1,5 +1,6 @@
 package dev.minigame.rpg.monster;
 
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -15,30 +16,79 @@ public final class LairMap {
     private static final int EDGE = 40;
 
     public enum LairKind {
-        BANDIT_CAMP, WOLF_DEN, KINGS_CAMP, GREAT_DEN, STONE_CIRCLE;
+        BANDIT_CAMP("Bandit camp", "a bandit camp", null),
+        WOLF_DEN("Dire wolf den", "a dire wolf den", null),
+        KINGS_CAMP("The Bandit King's camp", "a bandit camp", MonsterKind.BANDIT_KING),
+        GREAT_DEN("Greymaw's den", "a dire wolf den", MonsterKind.GREYMAW),
+        STONE_CIRCLE("The Colossus's circle", "a stone circle", MonsterKind.COLOSSUS),
+
+        // Buildings that come with the land, under the names GrassWorld gives them, and who lives there.
+        OLD_KEEP("Old keep", "an old keep", null, MonsterKind.BANDIT, MonsterKind.BANDIT_ARCHER, MonsterKind.BRUTE),
+        ELVEN_TREE("Elven tree", "an elven tree", null, MonsterKind.ELF_BLADE, MonsterKind.ELF_ARCHER, null),
+        ELVEN_COURT("The Elven Court", "the Elven Court", MonsterKind.ELF_QUEEN, MonsterKind.ELF_BLADE, MonsterKind.ELF_ARCHER, null),
+        SAND_TOMB("Sand tomb", "a sand tomb", null, MonsterKind.MUMMY, MonsterKind.SCORPION, null),
+        PHARAOH_TOMB("The Sunless Tomb", "the Sunless Tomb", MonsterKind.PHARAOH, MonsterKind.MUMMY, MonsterKind.MUMMY, null),
+        OASIS("Raiders' oasis", "a raiders' oasis", null, MonsterKind.SAND_RAIDER, MonsterKind.BANDIT_ARCHER, MonsterKind.BRUTE),
+        WITCH_HUTS("Witch huts", "the witch huts", null, MonsterKind.BOG_WITCH, MonsterKind.MIRE_WALKER, null),
+        SUN_TEMPLE("Sun temple", "a sun temple", null, MonsterKind.JUNGLE_HUNTER, MonsterKind.JUNGLE_DARTER, MonsterKind.PANTHER),
+        WIND_SHRINE("Wind shrine", "a wind shrine", null, MonsterKind.SKY_REAVER, MonsterKind.SKY_REAVER, null),
+        FROST_HALL("Frost hall", "a frost hall", null, MonsterKind.FROST_RAIDER, MonsterKind.ICE_WOLF, MonsterKind.YETI),
+        EMBER_KEEP("Ember keep", "an ember keep", null, MonsterKind.EMBER_CULTIST, MonsterKind.CINDER_MAGE, MonsterKind.MAGMA_GOLEM),
+        EMBER_THRONE("The Ember Throne", "the Ember Throne", MonsterKind.EMBER_LORD, MonsterKind.EMBER_CULTIST, MonsterKind.CINDER_MAGE, null),
+        HOLLOW_CHAPEL("Hollow chapel", "a hollow chapel", null, MonsterKind.HOLLOW, MonsterKind.HOLLOW, null),
+        OUTLAW_TOWN("Outlaw town", "an outlaw town", null, MonsterKind.OUTLAW, MonsterKind.OUTLAW_BOWMAN, MonsterKind.BRUTE),
+        INFERNAL_KEEP("Infernal keep", "an infernal keep", null, MonsterKind.EMBER_CULTIST, MonsterKind.CINDER_MAGE, MonsterKind.MAGMA_GOLEM),
+        GILDED_HALL("Gilded hall", "a gilded hall", null, MonsterKind.EMBER_CULTIST, MonsterKind.CINDER_MAGE, MonsterKind.BRUTE),
+        SOUL_BONES("Place of bones", "a place of bones", null, MonsterKind.HOLLOW, MonsterKind.HOLLOW, null),
+        PURPUR_SPIRE("Purpur spire", "a purpur spire", null, MonsterKind.VOID_KNIGHT, MonsterKind.VOID_KNIGHT, null);
+
+        private final String displayName;
+        private final String mention;
+        private final MonsterKind boss;
+        private final MonsterKind[] crew;
+
+        /** @param crew those who fight up close, those who help them, and the big one or null; none for those we build ourselves */
+        LairKind(String displayName, String mention, MonsterKind boss, MonsterKind... crew) {
+            this.displayName = displayName;
+            this.mention = mention;
+            this.boss = boss;
+            this.crew = crew;
+        }
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
         }
 
+        public static Optional<LairKind> byId(String id) {
+            return Arrays.stream(values()).filter(k -> k.id().equals(id)).findFirst();
+        }
+
         /** The boss who lives there, if any. */
         public Optional<MonsterKind> boss() {
-            return Optional.ofNullable(switch (this) {
-                case KINGS_CAMP -> MonsterKind.BANDIT_KING;
-                case GREAT_DEN -> MonsterKind.GREYMAW;
-                case STONE_CIRCLE -> MonsterKind.COLOSSUS;
-                case BANDIT_CAMP, WOLF_DEN -> null;
-            });
+            return Optional.ofNullable(boss);
         }
 
         public String displayName() {
-            return switch (this) {
-                case BANDIT_CAMP -> "Bandit camp";
-                case WOLF_DEN -> "Dire wolf den";
-                case KINGS_CAMP -> "The Bandit King's camp";
-                case GREAT_DEN -> "Greymaw's den";
-                case STONE_CIRCLE -> "The Colossus's circle";
-            };
+            return displayName;
+        }
+
+        /** As in "clear out ...". */
+        public String mention() {
+            return mention;
+        }
+
+        /** True for buildings that come with the land, rather than lairs put up when somebody comes near. */
+        public boolean building() {
+            return crew.length > 0;
+        }
+
+        MonsterKind[] crew() {
+            return crew;
+        }
+
+        /** The kind for a building GrassWorld calls this, if anyone lives there. */
+        public static Optional<LairKind> ofBuilding(String name) {
+            return Arrays.stream(values()).filter(k -> k.building() && k.name().equals(name)).findFirst();
         }
     }
 

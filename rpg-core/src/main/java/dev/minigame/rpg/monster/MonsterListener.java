@@ -1,15 +1,21 @@
 package dev.minigame.rpg.monster;
 
 import net.kyori.adventure.text.Component;
+import org.bukkit.Difficulty;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Creeper;
+import org.bukkit.entity.Enderman;
 import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.MagmaCube;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Mob;
+import org.bukkit.entity.PigZombie;
+import org.bukkit.entity.PiglinAbstract;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.AbstractSkeleton;
@@ -35,6 +41,7 @@ import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.plugin.Plugin;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 
@@ -47,16 +54,24 @@ public final class MonsterListener implements Listener {
     /** The share of monsters appearing above ground that turn out to be bandits or dire wolves. */
     private static final double OWN_SHARE = 0.12;
     private static final int OWN_LIMIT = 8;
+    /** The same where the land has monsters of its own. */
+    private static final double NATIVE_SHARE = 0.3;
+    /** How often, and how likely, somebody who lives there comes a player's way, day or night. */
+    public static final int ROAM_PERIOD = 600;
+    private static final double ROAM_ODDS = 0.3;
+    private static final int ROAM_LIMIT = 4;
 
     private final Plugin plugin;
     private final Monsters monsters;
     private final Wilds wilds;
+    private final Regions regions;
     private final Random rng = new Random();
 
-    public MonsterListener(Plugin plugin, Monsters monsters, Wilds wilds) {
+    public MonsterListener(Plugin plugin, Monsters monsters, Wilds wilds, Regions regions) {
         this.plugin = plugin;
         this.monsters = monsters;
         this.wilds = wilds;
+        this.regions = regions;
     }
 
     /** Levels the monsters already around. */
@@ -96,22 +111,73 @@ public final class MonsterListener implements Listener {
             e.setCancelled(true);
             return;
         }
-        if (why == SpawnReason.NATURAL && (who instanceof Zombie || who instanceof AbstractSkeleton || who instanceof Spider || who instanceof Creeper)
-                && at.getWorld().getEnvironment() == World.Environment.NORMAL && at.getBlock().getLightFromSky() >= 12
-                && rng.nextDouble() < OWN_SHARE && monsters.count(at, 80) < OWN_LIMIT) {
+        if (why == SpawnReason.NATURAL && common(who, at) && rng.nextDouble() < NATIVE_SHARE && monsters.count(at, 80) < OWN_LIMIT) {
+            String realm = regions.realm(at.getWorld(), at.getBlockX(), at.getBlockZ());
+            boolean natives = Natives.any(realm);
+            if (!natives && (at.getWorld().getEnvironment() != World.Environment.NORMAL || rng.nextDouble() >= OWN_SHARE / NATIVE_SHARE)) {
+                monsters.adopt(who, wilds.level(at) + rng.nextInt(3) - 1, false);
+                return;
+            }
             e.setCancelled(true);
-            plugin.getServer().getScheduler().runTask(plugin, () -> band(at));
+            plugin.getServer().getScheduler().runTask(plugin, () -> band(at, realm));
             return;
         }
         monsters.adopt(who, wilds.level(at) + rng.nextInt(3) - 1, why == SpawnReason.SPAWNER);
     }
 
-    /** A few bandits, or a pack of wolves where there are woods or snow. */
-    private void band(Location at) {
+    /** The sort of monster that others can take the place of: under open sky, or anywhere in the Nether and the End. */
+    private static boolean common(LivingEntity who, Location at) {
+        return switch (at.getWorld().getEnvironment()) {
+            case NORMAL -> (who instanceof Zombie || who instanceof AbstractSkeleton || who instanceof Spider || who instanceof Creeper)
+                    && at.getBlock().getLightFromSky() >= 12;
+            case NETHER -> who instanceof PigZombie || who instanceof PiglinAbstract || who instanceof AbstractSkeleton || who instanceof MagmaCube;
+            case THE_END -> who instanceof Enderman;
+            default -> false;
+        };
+    }
+
+    /** Sends some of those who live there towards players out in the wilds; run every {@link #ROAM_PERIOD} ticks. */
+    public void roam() {
+        for (Player p : plugin.getServer().getOnlinePlayers()) {
+            Location at = p.getLocation();
+            World w = at.getWorld();
+            if (!Monsters.fair(p) || w.getDifficulty() == Difficulty.PEACEFUL || rng.nextDouble() >= ROAM_ODDS || monsters.count(at, 80) >= ROAM_LIMIT) {
+                continue;
+            }
+            double angle = rng.nextDouble() * Math.PI * 2;
+            double far = 32 + rng.nextInt(14);
+            int x = (int) Math.floor(at.getX() + Math.cos(angle) * far);
+            int z = (int) Math.floor(at.getZ() + Math.sin(angle) * far);
+            boolean open = w.getEnvironment() == World.Environment.NORMAL;
+            if (!w.isChunkLoaded(x >> 4, z >> 4) || open && at.getBlock().getLightFromSky() < 8) {
+                continue;
+            }
+            Location spot = Places.standing(new Location(w, x, open ? w.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1 : at.getY(), z));
+            String realm = regions.realm(w, x, z);
+            // Whoever is at home in a building already has company there.
+            if (spot != null && Natives.any(realm) && wilds.wilderness(spot) && !regions.built(w, x, z, 30)) {
+                band(spot, realm);
+            }
+        }
+    }
+
+    /** A few of those who live in this realm. Elsewhere bandits, or a pack of wolves where there are woods or snow. */
+    private void band(Location at, String realm) {
+        int strength = wilds.level(at);
+        List<MonsterKind> natives = Natives.band(realm, strength, rng);
+        if (!natives.isEmpty()) {
+            for (MonsterKind kind : natives) {
+                Location spot = Places.standing(at.clone().add(rng.nextInt(5) - 2, 0, rng.nextInt(5) - 2));
+                if (spot != null) {
+                    monsters.spawn(kind, spot, strength + rng.nextInt(3) - 1);
+                }
+            }
+            return;
+        }
         String biome = at.getBlock().getBiome().getKey().getKey().toLowerCase(Locale.ROOT);
         boolean woods = biome.contains("forest") || biome.contains("taiga") || biome.contains("snow") || biome.contains("grove");
         boolean wolves = rng.nextInt(10) < (woods ? 7 : 2);
-        int level = wilds.level(at);
+        int level = strength;
         int size = 2 + rng.nextInt(2);
         for (int i = 0; i < size; i++) {
             Location spot = Places.standing(at.clone().add(rng.nextInt(7) - 3, 0, rng.nextInt(7) - 3));

@@ -1,5 +1,6 @@
 package dev.minigame.rpg.quest;
 
+import dev.minigame.rpg.monster.LairMap.LairKind;
 import dev.minigame.rpg.monster.MonsterKind;
 
 import java.util.Objects;
@@ -68,9 +69,14 @@ public record Quest(Type type, String target, int need, int done, int level, lon
                 case "creeper" -> "creepers";
                 case "bandit" -> "bandits";
                 case "dire_wolf" -> "dire wolves";
-                default -> target.replace('_', ' ');
+                case "elf" -> "elves";
+                case "mummy" -> "mummies";
+                case "bog_witch" -> "bog witches";
+                case "hollow" -> "hollow ones";
+                case "ice_wolf" -> "ice wolves";
+                default -> target.replace('_', ' ') + "s";
             };
-            case LAIR -> target.equals("wolf_den") ? "Clear out a dire wolf den" : "Clear out a bandit camp";
+            case LAIR -> "Clear out " + LairKind.byId(target).map(LairKind::mention).orElse("a bandit camp");
             case BOSS -> "Slay " + MonsterKind.byId(target).map(MonsterKind::displayName).orElse(target);
         };
     }

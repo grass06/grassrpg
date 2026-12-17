@@ -178,7 +178,7 @@ public final class Monsters {
             m.addScoreboardTag(TAG);
             m.setPersistent(false);
             m.setCanPickupItems(false);
-            m.setSilent(kind.person());
+            m.setSilent(Voices.own(kind));
             m.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, PotionEffect.INFINITE_DURATION, 0, false, false));
             set(m, Attribute.MAX_HEALTH, kind.health() * Scaling.health(lvl));
             m.setHealth(m.getAttribute(Attribute.MAX_HEALTH).getValue());
@@ -187,7 +187,10 @@ public final class Monsters {
             set(m, Attribute.FOLLOW_RANGE, kind.isBoss() ? 40 : 26);
             set(m, Attribute.SCALE, kind.scale());
             set(m, Attribute.STEP_HEIGHT, 1.1);
-            set(m, Attribute.KNOCKBACK_RESISTANCE, kind.isBoss() ? 0.9 : kind == MonsterKind.BRUTE ? 0.6 : 0);
+            set(m, Attribute.KNOCKBACK_RESISTANCE, kind.isBoss() ? 0.9 : kind == MonsterKind.BRUTE || kind.mind() == MonsterKind.Mind.GOLEM ? 0.6 : 0);
+            if (kind.sting() == MonsterKind.Sting.FIRE) {
+                m.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, PotionEffect.INFINITE_DURATION, 0, false, false));
+            }
             switch (m) {
                 case Zombie z -> {
                     z.setAdult();
@@ -217,7 +220,7 @@ public final class Monsters {
         });
         mob.addPassenger(label);
         float top = (float) (kind.scale() * switch (kind.mind()) {
-            case WOLF -> 1.3;
+            case WOLF -> kind == MonsterKind.SCORPION ? 1.6 : 1.3;
             case GOLEM -> 3.1;
             default -> 2.35;
         });

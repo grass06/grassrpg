@@ -21,6 +21,13 @@
       <artifactId>paper-api</artifactId>
     </dependency>
     <dependency>
+      <!-- For asking about the land; its own plugin at runtime, and optional. -->
+      <groupId>dev.minigame.rpg</groupId>
+      <artifactId>rpg-world</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
       <groupId>org.xerial</groupId>
       <artifactId>sqlite-jdbc</artifactId>
       <version>3.47.1.0</version>

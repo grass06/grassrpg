@@ -52,7 +52,9 @@ final class BossFight {
                 switch (kind.boss()) {
                     case KING -> BossBar.Color.RED;
                     case ALPHA -> BossBar.Color.WHITE;
-                    case GIANT -> BossBar.Color.GREEN;
+                    case GIANT, QUEEN -> BossBar.Color.GREEN;
+                    case PHARAOH -> BossBar.Color.YELLOW;
+                    case EMBER -> BossBar.Color.RED;
                 }, BossBar.Overlay.NOTCHED_10);
     }
 
@@ -99,20 +101,31 @@ final class BossFight {
             case KING -> "To me, you dogs! Earn your keep!";
             case ALPHA -> "Greymaw howls, and the hills answer.";
             case GIANT -> "The ground splits. The Colossus grows angrier.";
+            case QUEEN -> "The forest remembers you. Wardens, to your queen!";
+            case PHARAOH -> "Rise. Your king is not finished with you.";
+            case EMBER -> "Burn with me! All of you, burn!";
         });
         Location at = mob.getLocation();
         mob.getWorld().playSound(at, switch (kind.boss()) {
             case KING -> Sound.EVENT_RAID_HORN;
             case ALPHA -> Sound.ENTITY_WOLF_GROWL;
             case GIANT -> Sound.ENTITY_WARDEN_ROAR;
+            case QUEEN -> Sound.BLOCK_BELL_RESONATE;
+            case PHARAOH -> Sound.ENTITY_HUSK_AMBIENT;
+            case EMBER -> Sound.ENTITY_BLAZE_AMBIENT;
         }, 3f, 0.8f);
         if (kind.boss() == MonsterKind.Boss.GIANT) {
             mob.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, PotionEffect.INFINITE_DURATION, calls - 1, false, false));
             return;
         }
-        MonsterKind[] who = kind.boss() == MonsterKind.Boss.KING
-                ? new MonsterKind[] {MonsterKind.BANDIT, MonsterKind.BANDIT_ARCHER, MonsterKind.BANDIT}
-                : new MonsterKind[] {MonsterKind.DIRE_WOLF, MonsterKind.DIRE_WOLF, MonsterKind.DIRE_WOLF};
+        List<MonsterKind> who = switch (kind.boss()) {
+            case KING -> List.of(MonsterKind.BANDIT, MonsterKind.BANDIT_ARCHER, MonsterKind.BANDIT);
+            case ALPHA -> List.of(MonsterKind.DIRE_WOLF, MonsterKind.DIRE_WOLF, MonsterKind.DIRE_WOLF);
+            case QUEEN -> List.of(MonsterKind.ELF_BLADE, MonsterKind.ELF_ARCHER, MonsterKind.ELF_ARCHER);
+            case PHARAOH -> List.of(MonsterKind.MUMMY, MonsterKind.MUMMY, MonsterKind.SCORPION);
+            case EMBER -> List.of(MonsterKind.EMBER_CULTIST, MonsterKind.CINDER_MAGE, MonsterKind.EMBER_CULTIST);
+            case GIANT -> List.of();
+        };
         for (MonsterKind k : who) {
             double angle = rng.nextDouble() * Math.PI * 2;
             Location spot = Places.standing(at.clone().add(Math.cos(angle) * 4, 0, Math.sin(angle) * 4));
@@ -156,6 +169,43 @@ final class BossFight {
                     blast(mob.getLocation(), 6, 12);
                 });
             }
+            case QUEEN -> {
+                // Thorns come up under everyone who's fighting her.
+                mob.getWorld().playSound(mob.getLocation(), Sound.BLOCK_AZALEA_LEAVES_BREAK, 3f, 0.6f);
+                for (Player p : mob.getWorld().getPlayers()) {
+                    if (Monsters.fair(p) && p.getLocation().distanceSquared(mob.getLocation()) < 22 * 22) {
+                        Location under = p.getLocation();
+                        mark(under, 2.5);
+                        later(WIND_UP, () -> blast(under, 2.5, 8));
+                    }
+                }
+            }
+            case PHARAOH -> {
+                // The ground falls in, step by step, in a line towards whoever he points at.
+                Location from = mob.getLocation();
+                Vector way = target.getLocation().toVector().subtract(from.toVector());
+                double steps = Math.max(1, Math.ceil(way.length() / 3.5));
+                mob.getWorld().playSound(from, Sound.BLOCK_SAND_BREAK, 3f, 0.5f);
+                for (int i = 1; i <= steps + 1; i++) {
+                    Location at = from.clone().add(way.clone().multiply(i / steps));
+                    later(i * 4, () -> {
+                        mark(at, 2);
+                        later(WIND_UP, () -> blast(at, 2, 9));
+                    });
+                }
+            }
+            case EMBER -> {
+                // Fire all around him, and another under whoever he's after: don't just stand back.
+                Location here = mob.getLocation();
+                Location there = target.getLocation();
+                mob.getWorld().playSound(here, Sound.ENTITY_BLAZE_SHOOT, 3f, 0.5f);
+                mark(here, 4.5);
+                later(WIND_UP, () -> blast(here, 4.5, 11));
+                later(16, () -> {
+                    mark(there, 3);
+                    later(WIND_UP, () -> blast(there, 3, 11));
+                });
+            }
         }
     }
 
@@ -182,13 +232,22 @@ final class BossFight {
 
     private void blast(Location at, double radius, double damage) {
         at.getWorld().playSound(at, Sound.ENTITY_GENERIC_EXPLODE, 1.5f, 0.7f);
+        Material debris = switch (kind.boss()) {
+                case QUEEN -> Material.AZALEA_LEAVES;
+                case PHARAOH -> Material.SAND;
+                case EMBER -> Material.MAGMA_BLOCK;
+                default -> Material.COARSE_DIRT;
+            };
         at.getWorld().spawnParticle(Particle.BLOCK, at.clone().add(0, 0.3, 0), (int) (radius * 30), radius / 2, 0.2, radius / 2,
-                Material.COARSE_DIRT.createBlockData());
+                debris.createBlockData());
         for (Player p : at.getWorld().getPlayers()) {
             Vector away = p.getLocation().toVector().subtract(at.toVector());
             if (Monsters.fair(p) && Math.abs(away.getY()) < 3 && Math.hypot(away.getX(), away.getZ()) <= radius) {
                 p.setNoDamageTicks(0); // or a bite just before would be a shield against it
                 p.damage(damage, mob);
+                if (kind.sting() != null) {
+                    Stings.sting(p, kind.sting(), plugin);
+                }
                 p.setVelocity(away.setY(0).add(new Vector(0.01, 0, 0)).normalize().multiply(0.8).setY(0.5));
             }
         }

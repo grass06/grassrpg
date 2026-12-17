@@ -5,6 +5,7 @@ import dev.minigame.rpg.monster.LairMap.Spot;
 import dev.minigame.rpg.monster.LairMap.Square;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -39,7 +40,8 @@ class LairMapTest {
                 seen.merge(LairMap.kind(4711L, new Square(x, z)), 1, Integer::sum);
             }
         }
-        assertEquals(LairKind.values().length, seen.size());
+        assertEquals(Arrays.stream(LairKind.values()).filter(k -> !k.building()).count(), seen.size());
+        assertTrue(seen.keySet().stream().noneMatch(LairKind::building), "buildings are where the land has them");
         assertTrue(seen.get(LairKind.BANDIT_CAMP) > 600 && seen.get(LairKind.BANDIT_CAMP) < 840, seen.toString());
         assertTrue(seen.get(LairKind.STONE_CIRCLE) > 100, seen.toString());
     }

@@ -5,7 +5,6 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Mob;
@@ -21,8 +20,10 @@ final class PersonBody implements Body {
     private static final int SKINS = 3;
 
     private final Mannequin body;
+    private final MonsterKind kind;
 
     PersonBody(MonsterKind kind, Mob mob, NamespacedKey ownerKey, String tag) {
+        this.kind = kind;
         Random r = new Random(mob.getUniqueId().getLeastSignificantBits());
         body = mob.getWorld().spawn(mob.getLocation(), Mannequin.class, m -> {
             String skin = kind.isBoss() ? kind.body() : kind.body() + "_" + r.nextInt(SKINS);
@@ -63,7 +64,7 @@ final class PersonBody implements Body {
         if (at.distanceSquared(to) > 0.0001 || Math.abs(at.getYaw() - to.getYaw()) > 2 || Math.abs(at.getPitch() - to.getPitch()) > 2) {
             body.teleport(to);
         }
-        if (mob.isHandRaised() != body.isHandRaised()) {
+        if (!kind.caster() && mob.isHandRaised() != body.isHandRaised()) {
             if (mob.isHandRaised()) {
                 body.startUsingItem(EquipmentSlot.HAND);
             } else {
@@ -80,14 +81,14 @@ final class PersonBody implements Body {
     @Override
     public void hurt() {
         body.playHurtAnimation(0);
-        body.getWorld().playSound(body.getLocation(), Sound.ENTITY_PLAYER_HURT, 1f, 0.8f);
+        body.getWorld().playSound(body.getLocation(), Voices.hurt(kind), 1f, 0.8f);
     }
 
     @Override
     public void die() {
         if (body.isValid()) {
             body.getEquipment().clear();
-            body.getWorld().playSound(body.getLocation(), Sound.ENTITY_PLAYER_DEATH, 1f, 0.8f);
+            body.getWorld().playSound(body.getLocation(), Voices.death(kind), 1f, 0.8f);
             body.setHealth(0);
         }
     }

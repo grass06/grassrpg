@@ -331,7 +331,7 @@ public final class RpgCommand implements CommandExecutor, TabCompleter {
             }
             sender.sendRichMessage("<gold>" + kind.displayName() + ": <white>" + lairs.nearest(player.getLocation(), kind::equals)
                     .map(at -> at.getBlockX() + ", " + at.getBlockZ() + " <gray>" + QuestDesk.way(player.getLocation(), at)
-                            + (lairs.standing(at) ? "" : " (not built yet, so it may move)")).orElse("none near"));
+                            + (kind.building() || lairs.standing(at) ? "" : " (not built yet, so it may move)")).orElse("none near"));
         }
     }
 

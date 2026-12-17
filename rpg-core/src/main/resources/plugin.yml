@@ -2,6 +2,7 @@ name: GrassRPG
 version: ${project.version}
 main: dev.minigame.rpg.plugin.RpgCorePlugin
 api-version: '1.21'
+softdepend: [GrassWorld]
 author: minigame
 description: Core of the GrassRPG open-world RPG — profiles, currency, skills.
 commands:

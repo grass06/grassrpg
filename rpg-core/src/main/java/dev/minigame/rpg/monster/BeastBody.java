@@ -3,6 +3,7 @@ package dev.minigame.rpg.monster;
 import dev.minigame.rpg.npc.Mannequins;
 import org.bukkit.Location;
 import org.bukkit.Particle;
+import org.bukkit.Sound;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Mob;
@@ -25,6 +26,7 @@ final class BeastBody implements Body {
 
     private final Plugin plugin;
     private final Skeleton skeleton;
+    private final MonsterKind kind;
     private final float scale;
     private final List<ItemDisplay> limbs = new ArrayList<>();
     private Location last;
@@ -37,6 +39,7 @@ final class BeastBody implements Body {
 
     BeastBody(MonsterKind kind, Mob mob, Plugin plugin, String tag) {
         this.plugin = plugin;
+        this.kind = kind;
         this.skeleton = Skeleton.of(kind.body());
         this.scale = (float) kind.scale();
         this.last = mob.getLocation();
@@ -96,11 +99,19 @@ final class BeastBody implements Body {
     @Override
     public void hurt() {
         flash = 3;
+        cry(Voices.hurt(kind));
         limbs.forEach(d -> d.setBrightness(new Display.Brightness(15, 15)));
+    }
+
+    private void cry(Sound what) {
+        if (what != null) {
+            last.getWorld().playSound(last, what, 1f, 0.8f);
+        }
     }
 
     @Override
     public void die() {
+        cry(Voices.death(kind));
         for (ItemDisplay d : limbs) {
             d.leaveVehicle();
             d.teleport(new Location(last.getWorld(), last.getX(), last.getY(), last.getZ()));

@@ -29,6 +29,12 @@ public final class Gear {
                     Map.of(Enchantment.POWER, 5, Enchantment.PUNCH, 1, Enchantment.UNBREAKING, 3));
             case COLOSSUS -> named(Material.DIAMOND_CHESTPLATE, "Heart of the Colossus", "Still warm, and heavier than it looks.",
                     Map.of(Enchantment.PROTECTION, 4, Enchantment.THORNS, 2, Enchantment.UNBREAKING, 3));
+            case ELF_QUEEN -> named(Material.CROSSBOW, "Moonpiercer", "Three bolts at once, and none of them make a sound.",
+                    Map.of(Enchantment.MULTISHOT, 1, Enchantment.QUICK_CHARGE, 3, Enchantment.UNBREAKING, 3));
+            case PHARAOH -> named(Material.DIAMOND_HELMET, "Crown of the Sunless King", "He wore it for three thousand years in the dark.",
+                    Map.of(Enchantment.PROTECTION, 4, Enchantment.RESPIRATION, 3, Enchantment.UNBREAKING, 3));
+            case EMBER_LORD -> named(Material.DIAMOND_AXE, "Cinderfall", "The edge never quite stops glowing.",
+                    Map.of(Enchantment.SHARPNESS, 5, Enchantment.FIRE_ASPECT, 2, Enchantment.UNBREAKING, 3));
             default -> throw new IllegalArgumentException(boss + " has no treasure");
         };
     }

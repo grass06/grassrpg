@@ -3,6 +3,7 @@ package dev.minigame.rpg.monster;
 import dev.minigame.rpg.monster.LairMap.LairKind;
 import dev.minigame.rpg.monster.LairMap.Spot;
 import dev.minigame.rpg.monster.LairMap.Square;
+import dev.minigame.rpg.monster.Regions.Abode;
 import dev.minigame.rpg.worldgen.LairBuilder;
 import dev.minigame.rpg.worldgen.LairBuilder.Built;
 import org.bukkit.Difficulty;
@@ -17,7 +18,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +34,8 @@ import java.util.function.Predicate;
 /**
  * The lairs of the wilds. One is built when a player first comes near its place on the {@link LairMap},
  * and whoever lives there is only in the world while players are around. Once all of them are slain its
- * chest fills with treasure, and after a while new ones move in.
+ * chest fills with treasure, and after a while new ones move in. The buildings that come with the land
+ * ({@link Regions}) work the same way, except that they're there already.
  */
 public final class Lairs {
 
@@ -42,6 +46,12 @@ public final class Lairs {
     private static final int WAKE = 60;
     private static final int SLEEP = 96;
     private static final int LEASH = 36;
+    /** How far from a player's feet buildings are looked for. */
+    private static final int LOOK = 100;
+    /** Added to the world's name when what's saved is about a building; its "square" is then its x and z. */
+    private static final String BUILDING = "#building";
+    /** Quests look for buildings this far off, nearest first. */
+    private static final int[] SEARCH = {300, 700, 1200};
 
     /**
      * What has to be remembered about a lair.
@@ -82,39 +92,82 @@ public final class Lairs {
             this.kind = LairMap.kind(world.getSeed(), square);
         }
 
+        Lair(World world, Abode a, long clearedAt) {
+            this.world = world;
+            this.square = new Square(a.at()[0], a.at()[2]);
+            this.kind = a.kind();
+            this.centre = a.home();
+            this.chest = a.chest();
+            this.clearedAt = clearedAt;
+        }
+
         Location at() {
             return new Location(world, centre[0] + 0.5, centre[1], centre[2] + 0.5);
         }
     }
 
-    private record Key(String world, Square square) {
+    private record Key(String world, Square square, boolean building) {
     }
 
     private final Server server;
     private final Monsters monsters;
     private final Wilds wilds;
+    private final Regions regions;
     private final Cleared cleared;
     private final Map<Key, Lair> lairs = new ConcurrentHashMap<>();
+    /** When buildings nobody has come near since the server started were last cleared. */
+    private final Map<Key, Long> clearedBefore = new ConcurrentHashMap<>();
     private final Random rng = new Random();
 
-    public Lairs(Server server, Monsters monsters, Wilds wilds, Cleared cleared) {
+    public Lairs(Server server, Monsters monsters, Wilds wilds, Regions regions, Cleared cleared) {
         this.server = server;
         this.monsters = monsters;
         this.wilds = wilds;
+        this.regions = regions;
         this.cleared = cleared;
     }
 
     private Lair lair(World world, Square s) {
-        return lairs.computeIfAbsent(new Key(world.getName(), s), k -> new Lair(world, s));
+        return lairs.computeIfAbsent(new Key(world.getName(), s, false), k -> new Lair(world, s));
+    }
+
+    private static Key key(World world, Abode a) {
+        return new Key(world.getName(), new Square(a.at()[0], a.at()[2]), true);
+    }
+
+    private Lair lair(World world, Abode a) {
+        return lairs.computeIfAbsent(key(world, a), k -> {
+            Long before = clearedBefore.remove(k);
+            return new Lair(world, a, before == null ? 0 : before);
+        });
     }
 
     public List<Saved> snapshot() {
-        return lairs.values().stream().filter(l -> l.centre != null || l.attempt > 0)
-                .map(l -> new Saved(l.world.getName(), l.square.x(), l.square.z(), l.attempt, l.centre, l.chest, l.clearedAt)).toList();
+        List<Saved> out = new ArrayList<>();
+        lairs.forEach((k, l) -> {
+            if (k.building ? empty(l.clearedAt) : l.centre != null || l.attempt > 0) {
+                out.add(new Saved(k.building ? k.world + BUILDING : k.world, l.square.x(), l.square.z(), l.attempt, l.centre, l.chest, l.clearedAt));
+            }
+        });
+        clearedBefore.forEach((k, when) -> {
+            if (empty(when)) {
+                out.add(new Saved(k.world + BUILDING, k.square.x(), k.square.z(), 0, null, null, when));
+            }
+        });
+        return out;
+    }
+
+    /** True while nobody has moved back in. */
+    private static boolean empty(long clearedAt) {
+        return System.currentTimeMillis() - clearedAt <= EMPTY_MS;
     }
 
     public void restore(Collection<Saved> saved) {
         for (Saved s : saved) {
+            if (s.world.endsWith(BUILDING)) {
+                clearedBefore.put(new Key(s.world.substring(0, s.world.length() - BUILDING.length()), new Square(s.squareX, s.squareZ), true), s.clearedAt);
+                continue;
+            }
             World world = server.getWorld(s.world);
             if (world != null) {
                 Lair l = lair(world, new Square(s.squareX, s.squareZ));
@@ -131,10 +184,16 @@ public final class Lairs {
         boolean built = false;
         Set<Lair> near = new HashSet<>();
         for (World world : server.getWorlds()) {
-            if (world.getEnvironment() != World.Environment.NORMAL || world.getDifficulty() == Difficulty.PEACEFUL) {
+            if (world.getDifficulty() == Difficulty.PEACEFUL) {
                 continue;
             }
             for (Player p : world.getPlayers()) {
+                for (Abode a : regions.abodes(world, p.getLocation().getBlockX(), p.getLocation().getBlockZ(), LOOK)) {
+                    near.add(lair(world, a));
+                }
+                if (world.getEnvironment() != World.Environment.NORMAL) {
+                    continue;
+                }
                 Square s = Square.at(p.getLocation().getBlockX(), p.getLocation().getBlockZ());
                 for (int dx = -1; dx <= 1; dx++) {
                     for (int dz = -1; dz <= 1; dz++) {
@@ -146,7 +205,7 @@ public final class Lairs {
         for (Lair l : near) {
             if (l.centre == null) {
                 built = built || tryBuild(l);
-            } else if (!l.awake && System.currentTimeMillis() - l.clearedAt > EMPTY_MS
+            } else if (!l.awake && !empty(l.clearedAt)
                     && nearest(l.world, l.centre[0], l.centre[2]) < WAKE && wilds.wilderness(l.at())) {
                 wake(l);
             }
@@ -198,6 +257,7 @@ public final class Lairs {
             case WOLF_DEN -> LairBuilder.Shape.DEN;
             case GREAT_DEN -> LairBuilder.Shape.GREAT_DEN;
             case STONE_CIRCLE -> LairBuilder.Shape.CIRCLE;
+            default -> throw new IllegalStateException(l.kind + " comes with the land");
         };
         Optional<Built> built = wilds.wilderness(new Location(l.world, spot.x(), 64, spot.z()))
                 ? LairBuilder.build(l.world, spot.x(), spot.z(), shape, l.world.getSeed() ^ spot.hashCode()) : Optional.empty();
@@ -228,26 +288,34 @@ public final class Lairs {
         l.level = Scaling.clamp(wilds.level(l.at()) + (l.kind.boss().isPresent() ? 4 : 1));
         List<MonsterKind> who = new ArrayList<>();
         l.kind.boss().ifPresent(who::add);
+        String realm = regions.realm(l.world, l.centre[0], l.centre[2]);
+        MonsterKind[] camp = l.kind.building() ? l.kind.crew() : l.kind == LairKind.KINGS_CAMP ? Natives.camp("") : Natives.camp(realm);
         switch (l.kind) {
-            case BANDIT_CAMP, KINGS_CAMP -> {
-                for (int i = 0; i < 3 + l.level / 15; i++) {
-                    who.add(MonsterKind.BANDIT);
-                }
-                who.add(MonsterKind.BANDIT_ARCHER);
-                if (l.level >= 8) {
-                    who.add(MonsterKind.BRUTE);
-                }
-            }
             case WOLF_DEN, GREAT_DEN -> {
                 for (int i = 0; i < 4 + l.level / 15; i++) {
-                    who.add(MonsterKind.DIRE_WOLF);
+                    who.add(l.kind == LairKind.GREAT_DEN ? MonsterKind.DIRE_WOLF : Natives.den(realm));
                 }
             }
             case STONE_CIRCLE -> {
             }
+            default -> {
+                for (int i = 0; i < 3 + l.level / 15; i++) {
+                    who.add(camp[0]);
+                }
+                for (int i = 0; i < (l.kind.building() ? 2 : 1); i++) {
+                    who.add(camp[1]);
+                }
+                if (l.level >= 8 && camp[2] != null) {
+                    who.add(camp[2]);
+                }
+            }
         }
+        List<Location> floor = l.kind.building() ? Places.around(l.at(), 7) : List.of();
         for (MonsterKind k : who) {
             Location spot = null;
+            if (!floor.isEmpty()) {
+                spot = k.isBoss() ? floor.get(0).clone() : floor.get(rng.nextInt(floor.size())).clone();
+            }
             for (int i = 0; i < 10 && spot == null; i++) {
                 double a = rng.nextDouble() * Math.PI * 2;
                 double r = k.isBoss() ? 2 : 3 + rng.nextInt(5);
@@ -333,8 +401,9 @@ public final class Lairs {
     /** Where the nearest lair of some kind is, or is expected to be. Cleared ones don't count. */
     public Optional<Location> nearest(Location from, Predicate<LairKind> what) {
         World world = from.getWorld();
-        if (world.getEnvironment() != World.Environment.NORMAL) {
-            return Optional.empty();
+        Optional<Location> building = building(from, what);
+        if (world.getEnvironment() != World.Environment.NORMAL || Arrays.stream(LairKind.values()).noneMatch(k -> !k.building() && what.test(k))) {
+            return building;
         }
         Square s = Square.at(from.getBlockX(), from.getBlockZ());
         Location best = null;
@@ -352,9 +421,9 @@ public final class Lairs {
                     if (!what.test(LairMap.kind(world.getSeed(), q))) {
                         continue;
                     }
-                    Lair l = lairs.get(new Key(world.getName(), q));
+                    Lair l = lairs.get(new Key(world.getName(), q, false));
                     Spot spot = LairMap.spot(world.getSeed(), q, l == null ? 0 : l.attempt);
-                    if (l != null && (l.centre == null && l.attempt >= LairMap.TRIES || System.currentTimeMillis() - l.clearedAt <= EMPTY_MS)) {
+                    if (l != null && (l.centre == null && l.attempt >= LairMap.TRIES || empty(l.clearedAt))) {
                         continue;
                     }
                     Location at = l != null && l.centre != null ? l.at() : new Location(world, spot.x(), from.getY(), spot.z());
@@ -366,12 +435,44 @@ public final class Lairs {
                 }
             }
         }
-        return Optional.ofNullable(best);
+        double found = bestD;
+        return building.isPresent() && Math.hypot(building.get().getX() - from.getX(), building.get().getZ() - from.getZ()) < found
+                ? building : Optional.ofNullable(best);
+    }
+
+    private Optional<Location> building(Location from, Predicate<LairKind> what) {
+        if (Arrays.stream(LairKind.values()).noneMatch(k -> k.building() && what.test(k))) {
+            return Optional.empty();
+        }
+        for (int range : SEARCH) {
+            Optional<Location> found = buildings(from, range).stream().filter(a -> what.test(a.kind()))
+                    .map(a -> new Location(from.getWorld(), a.home()[0] + 0.5, a.home()[1], a.home()[2] + 0.5))
+                    .min(Comparator.comparingDouble(from::distanceSquared));
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The buildings within {@code range} blocks that somebody lives in right now. */
+    private List<Abode> buildings(Location from, int range) {
+        World world = from.getWorld();
+        return regions.abodes(world, from.getBlockX(), from.getBlockZ(), range).stream().filter(a -> {
+            Lair l = lairs.get(key(world, a));
+            long when = l != null ? l.clearedAt : clearedBefore.getOrDefault(key(world, a), 0L);
+            return !empty(when) && wilds.wilderness(new Location(world, a.home()[0], a.home()[1], a.home()[2]));
+        }).toList();
+    }
+
+    /** Which kinds of buildings with somebody in them there are to be found not too far from here. */
+    public List<LairKind> buildingsNear(Location from) {
+        return buildings(from, SEARCH[1]).stream().map(Abode::kind).distinct().toList();
     }
 
     /** True if the lair at {@code at} has been built, rather than only being expected there. */
     public boolean standing(Location at) {
-        Lair l = lairs.get(new Key(at.getWorld().getName(), Square.at(at.getBlockX(), at.getBlockZ())));
+        Lair l = lairs.get(new Key(at.getWorld().getName(), Square.at(at.getBlockX(), at.getBlockZ()), false));
         return l != null && l.centre != null;
     }
 }

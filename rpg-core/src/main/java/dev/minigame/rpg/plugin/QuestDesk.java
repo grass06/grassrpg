@@ -3,6 +3,8 @@ package dev.minigame.rpg.plugin;
 import dev.minigame.rpg.economy.Money;
 import dev.minigame.rpg.monster.LairMap.LairKind;
 import dev.minigame.rpg.monster.Lairs;
+import dev.minigame.rpg.monster.Natives;
+import dev.minigame.rpg.monster.Regions;
 import dev.minigame.rpg.quest.Quest;
 import dev.minigame.rpg.quest.Quest.Type;
 import dev.minigame.rpg.quest.QuestBoard;
@@ -14,8 +16,11 @@ import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -28,10 +33,12 @@ final class QuestDesk {
 
     private static final Pattern ASKING = Pattern.compile("\\b(quests?|work|bounty|bounties|hunts?|missions?|tasks?|adventures?)\\b", Pattern.CASE_INSENSITIVE);
     private static final long OFFER_CHANGES_MS = 60 * 60_000L;
+    private static final int PREY_RANGE = 600;
     private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
     private final Fighter fighters;
     private Lairs lairs;
+    private Regions regions = Regions.NONE;
     private final Map<UUID, Quest> offers = new HashMap<>();
     /** Quests each player has been paid for since the server started, so nobody is offered the same one again. */
     private final Map<UUID, Integer> paid = new HashMap<>();
@@ -42,8 +49,9 @@ final class QuestDesk {
         this.fighters = fighters;
     }
 
-    void setLairs(Lairs lairs) {
+    void setCountry(Lairs lairs, Regions regions) {
         this.lairs = lairs;
+        this.regions = regions;
     }
 
     /** Someone in town is being talked to: they pay for finished work, and guards offer more. */
@@ -75,7 +83,7 @@ final class QuestDesk {
         long seed = (npc == null ? 0 : npc.getLeastSignificantBits()) ^ p.getUniqueId().getMostSignificantBits()
                 ^ System.currentTimeMillis() / OFFER_CHANGES_MS * 0x9E3779B9L
                 ^ paid.getOrDefault(p.getUniqueId(), 0) * 0x85EBCA6BL;
-        Quest q = QuestBoard.offer(seed, fighters.best(p), name);
+        Quest q = QuestBoard.offer(seed, fighters.best(p), name, prey(p.getLocation()), lairs.buildingsNear(p.getLocation()));
         if (place(p, q).isEmpty() && q.type() != Type.HUNT) {
             q = QuestBoard.offer(seed, 1, name); // nothing of the kind in reach, so something simpler
         }
@@ -84,6 +92,17 @@ final class QuestDesk {
                 + place(p, q).map(at -> " Last I heard, " + way(p.getLocation(), at) + ".").orElse(""));
         p.sendRichMessage("<gray>Pays <yellow>" + Money.ofCopper(q.coins()) + "<gray> and <aqua>" + q.xp()
                 + " xp<gray>.  <green><click:run_command:'/rpg quest accept'><hover:show_text:'Take this quest'>[Accept]</hover></click>");
+    }
+
+    /** What can be hunted within a walk of here, but not everywhere. */
+    private List<String> prey(Location at) {
+        Set<String> realms = new TreeSet<>();
+        for (int dx = -PREY_RANGE; dx <= PREY_RANGE; dx += PREY_RANGE / 2) {
+            for (int dz = -PREY_RANGE; dz <= PREY_RANGE; dz += PREY_RANGE / 2) {
+                realms.add(regions.realm(at.getWorld(), at.getBlockX() + dx, at.getBlockZ() + dz));
+            }
+        }
+        return Natives.prey(realms);
     }
 
     void accept(Player p) {
@@ -160,7 +179,7 @@ final class QuestDesk {
         return switch (kind) {
             case BANDIT_CAMP, KINGS_CAMP -> "bandit_camp";
             case WOLF_DEN, GREAT_DEN -> "wolf_den";
-            case STONE_CIRCLE -> "stone_circle";
+            default -> kind.id();
         };
     }
 
