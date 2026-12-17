@@ -448,7 +448,7 @@ def build(c, mid, turn, beast):
     out["yeti_head"] += [c(1.6, 3.6, 12, 14, 3, 6, "horn"), c(0, 1.8, 13, 18, 3.4, 5.6, "horn"), c(12.4, 14.4, 12, 14, 3, 6, "horn"),
                          c(14.2, 16, 13, 18, 3.4, 5.6, "horn"), mid(3.2, 7.4, 11.6, -0.4, 0.4, "yeti_skin"),
                          c(5.4, 6.2, 5.6, 8, -1.4, -0.6, "fang"), c(9.8, 10.6, 5.6, 8, -1.4, -0.6, "fang")]
-    out["yeti_arm"] += [c(4 + i * 2.6, 5 + i * 2.6, -17.4, -15.2, 3, 4.4, "claw") for i in range(3)]
+    out["yeti_arm"] += [c(4 + i * 2.6, 5 + i * 2.6, -16, -12.6, 1.6, 3.2, "claw") for i in range(3)]
     out |= recolour("colossus", "troll", {"rock": "troll", "rock_dark": "troll_dark", "moss": "lichen", "moss_light": "lichen", "glow": "troll_dark"})
     out["troll_head"] += [c(5, 6.6, 9.4, 10.8, -0.9, 0.3, "eye"), c(9.4, 11, 9.4, 10.8, -0.9, 0.3, "eye"), mid(1.2, 7, 10, -3, 0, "troll_dark"),
                           c(4.4, 5.6, 5.6, 8.6, -1.8, -0.6, "fang"), c(10.4, 11.6, 5.6, 8.6, -1.8, -0.6, "fang")]

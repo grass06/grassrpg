@@ -74,7 +74,8 @@ public final class Land implements Ground {
      * @param crater  true inside a volcano, where lava stands
      * @param lava    true in the bed of a river of lava, which stands as high as water does elsewhere
      * @param wet     true for river beds, lake beds and the sea
-     * @param open    true if caves may break the surface here
+     * @param open    true where nothing is built. Caves used to break the surface here; they don't any more, but where
+     *                buildings stand on maps already made depends on it
      */
     record Column(int x, int z, int height, Realm realm, int place, String biome, int isleTop, int isleBottom, boolean crater,
                   boolean lava, boolean wet, boolean open, Below below) {

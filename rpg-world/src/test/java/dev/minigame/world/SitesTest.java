@@ -13,8 +13,11 @@ class SitesTest {
     /** If the server can't read it, it makes an ordinary world instead and says little about it. */
     @Test
     void theServerCanReadThePluginFile() throws Exception {
-        try (var in = getClass().getResourceAsStream("/plugin.yml")) {
-            assertEquals("GrassWorld", new org.bukkit.plugin.PluginDescriptionFile(in).getName());
+        try (var in = getClass().getResourceAsStream("/paper-plugin.yml")) {
+            var file = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(new java.io.InputStreamReader(in));
+            assertEquals("GrassWorld", file.getString("name"));
+            assertEquals(GrassWorldPlugin.class.getName(), file.getString("main"));
+            assertEquals(GrassWorldBootstrap.class.getName(), file.getString("bootstrapper"));
         }
     }
 

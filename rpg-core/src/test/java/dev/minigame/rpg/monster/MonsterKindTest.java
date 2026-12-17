@@ -39,6 +39,26 @@ class MonsterKindTest {
         assertTrue(Files.exists(PACK.resolve("items/empty.json")));
     }
 
+    /** The game shows a purple and black cube for a model with any part reaching outside -16 to 32. */
+    @Test
+    void theGameAcceptsEveryModel() throws Exception {
+        try (var files = Files.walk(PACK.resolve("models"))) {
+            for (Path p : files.filter(f -> f.toString().endsWith(".json")).toList()) {
+                var parts = com.google.gson.JsonParser.parseString(Files.readString(p)).getAsJsonObject().getAsJsonArray("elements");
+                if (parts == null) {
+                    continue;
+                }
+                for (var part : parts) {
+                    for (String corner : List.of("from", "to")) {
+                        for (var at : part.getAsJsonObject().getAsJsonArray(corner)) {
+                            assertTrue(at.getAsDouble() >= -16 && at.getAsDouble() <= 32, p.getFileName() + " reaches to " + at);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     void lootIsMadeOfRealItems() {
         Loot.CHEST.forEach(c -> assertNotNull(Material.getMaterial(c.item()), c.item()));

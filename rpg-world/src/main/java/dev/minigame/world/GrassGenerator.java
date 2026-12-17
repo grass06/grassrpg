@@ -122,7 +122,8 @@ final class GrassGenerator extends RealmGenerator {
             Land.Column c = columns[i];
             int x = i >> 4;
             int z = i & 15;
-            int roof = c.crater() ? 60 : c.open() ? c.height() : c.height() - (c.wet() || c.lava() ? 12 : 9);
+            // Never up to the surface: a cave is something to dig into, or to find in the side of a cliff.
+            int roof = c.crater() ? 60 : c.height() - (c.wet() || c.lava() ? 12 : 9);
             for (int y = from; y <= roof && (y - from) / 4 + 1 < layers; y++) {
                 int layer = (y - from) / 4;
                 double up = ((y - from) & 3) / 4.0;

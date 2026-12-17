@@ -1,7 +1,8 @@
 name: GrassWorld
 version: ${project.version}
 main: dev.minigame.world.GrassWorldPlugin
-api-version: '1.21'
+bootstrapper: dev.minigame.world.GrassWorldBootstrap
+api-version: '26.3'
 author: minigame
 description: "The worlds of GrassRPG. Turn it on in bukkit.yml: worlds.world.generator = GrassWorld, world_nether = GrassWorld:nether, world_the_end = GrassWorld:end."
 load: STARTUP
