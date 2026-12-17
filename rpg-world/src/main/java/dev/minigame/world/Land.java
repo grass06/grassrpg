@@ -2,6 +2,7 @@ package dev.minigame.world;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -10,11 +11,12 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The lie of the land, worked out from nothing but the seed and a position. The world is a patchwork
  * of realms about {@value #CELL} blocks across: the Heartlands around the origin, mild country in the
- * ring around those, then wilder, and the harsh realms beyond. Every ring goes through its whole list
- * of realms, so no seed leaves one out. Rivers run through all of it, seas lie further out, and four
- * roads lead away from the plaza in the middle.
+ * ring around those, then wilder, and the harsh realms beyond. One side of the world is cold and the
+ * other hot, and the two never meet. Rivers run through all but the hot realms, where they dry up
+ * at the border; what runs through the Ashlands is lava. Seas lie further out, and four roads lead
+ * away from the plaza in the middle.
  */
-public final class Land {
+public final class Land implements Ground {
 
     /** Water stands up to and including this height. */
     public static final int WATER = 62;
@@ -34,11 +36,29 @@ public final class Land {
     private static final double CRATER = 24;
     private static final double RIVER = 0.02;
     private static final double VALLEY = 0.1;
+    private static final double LAVA_RIVER = 0.016;
+    private static final double LAVA_VALLEY = 0.07;
 
-    private static final List<Realm> MILD = List.of(Realm.GREENWOOD, Realm.VELD, Realm.BLOOMVALE, Realm.LAKELANDS, Realm.HIGHLANDS);
-    private static final List<Realm> WILD = List.of(Realm.ELDERWOOD, Realm.DUNES, Realm.MISTFEN, Realm.JUNGLE, Realm.SKYLANDS, Realm.HIGHLANDS);
-    private static final List<Realm> HARSH = List.of(Realm.FROSTSPIRE, Realm.ASHLANDS, Realm.GLOOMWOOD, Realm.REDROCK, Realm.ELDERWOOD,
-            Realm.FROSTSPIRE, Realm.SKYLANDS, Realm.REDROCK, Realm.ASHLANDS, Realm.JUNGLE, Realm.DUNES);
+    /** What lies where: in the first ring, in the second, and in all those beyond. */
+    private static final Map<Climate, List<Realm>> NEAR = Map.of(
+            Climate.COLD, List.of(Realm.GREENWOOD, Realm.LAKELANDS, Realm.HIGHLANDS),
+            Climate.MILD, List.of(Realm.GREENWOOD, Realm.BLOOMVALE, Realm.LAKELANDS),
+            Climate.HOT, List.of(Realm.VELD, Realm.BLOOMVALE));
+    private static final Map<Climate, List<Realm>> WILD = Map.of(
+            Climate.COLD, List.of(Realm.HIGHLANDS, Realm.LAKELANDS, Realm.ELDERWOOD),
+            Climate.MILD, List.of(Realm.ELDERWOOD, Realm.MISTFEN, Realm.SKYLANDS),
+            Climate.HOT, List.of(Realm.DUNES, Realm.JUNGLE, Realm.DUNES));
+    private static final Map<Climate, List<Realm>> HARSH = Map.of(
+            Climate.COLD, List.of(Realm.FROSTSPIRE, Realm.FROSTPINE, Realm.HIGHLANDS, Realm.FROSTSPIRE, Realm.FROSTPINE),
+            Climate.MILD, List.of(Realm.GLOOMWOOD, Realm.ELDERWOOD, Realm.SKYLANDS, Realm.GLOOMWOOD, Realm.ELDERWOOD, Realm.MISTFEN, Realm.BLOOMVALE),
+            Climate.HOT, List.of(Realm.ASHLANDS, Realm.REDROCK, Realm.DUNES, Realm.JUNGLE));
+    /** How far the cold and the hot country reach to either side of their middle, in radians. */
+    private static final double COLD_SIDE = 0.9;
+    private static final double HOT_SIDE = 1.1;
+    /** The climates lie a little further round the world with every ring, so no road leads through just one. */
+    private static final double SWIRL = 0.2;
+
+    private enum Climate { COLD, MILD, HOT }
 
     /** The underground country a cave can open into. */
     enum Below { PLAIN, LUSH, DRIPSTONE, DEEP_DARK }
@@ -52,17 +72,20 @@ public final class Land {
      * @param biome   the biome's key
      * @param isleTop the top of the floating island above, or {@link Integer#MIN_VALUE} if there's none
      * @param crater  true inside a volcano, where lava stands
+     * @param lava    true in the bed of a river of lava, which stands as high as water does elsewhere
      * @param wet     true for river beds, lake beds and the sea
      * @param open    true if caves may break the surface here
      */
     record Column(int x, int z, int height, Realm realm, int place, String biome, int isleTop, int isleBottom, boolean crater,
-                  boolean wet, boolean open, Below below) {
+                  boolean lava, boolean wet, boolean open, Below below) {
         boolean isle() {
             return isleTop != Integer.MIN_VALUE;
         }
     }
 
     private final long seed;
+    /** Which way the cold country lies. */
+    private final double north;
     private final Noise warpX;
     private final Noise warpZ;
     private final Noise broad;
@@ -75,7 +98,7 @@ public final class Land {
     private final Noise isles;
     private final Noise road;
     private final Noise under;
-    private final Map<Integer, List<Realm>> rings = new ConcurrentHashMap<>();
+    private final Map<Integer, Realm[]> rings = new ConcurrentHashMap<>();
     private final ThreadLocal<Column[]> recent = ThreadLocal.withInitial(() -> new Column[4096]);
 
     public Land(long seed) {
@@ -93,6 +116,7 @@ public final class Land {
         isles = new Noise(r.nextLong());
         road = new Noise(r.nextLong());
         under = new Noise(r.nextLong());
+        north = r.nextDouble() * 2 * Math.PI;
     }
 
     static double smooth(double from, double to, double v) {
@@ -111,17 +135,15 @@ public final class Land {
         return h ^ h >>> 31;
     }
 
-    /** The realm of a cell of the patchwork: each ring of cells works its way through a shuffled list. */
+    /**
+     * The realm of a cell of the patchwork. Cold country lies to one side of the world and hot country to
+     * the other, with mild country always in between; what's in each works its way through a shuffled list.
+     */
     Realm realm(int cx, int cz) {
         int ring = Math.max(Math.abs(cx), Math.abs(cz));
         if (ring == 0) {
             return Realm.HEARTLANDS;
         }
-        List<Realm> list = rings.computeIfAbsent(ring, n -> {
-            List<Realm> all = new ArrayList<>(n == 1 ? MILD : n == 2 ? WILD : HARSH);
-            Collections.shuffle(all, new Random(seed * 31 + n));
-            return List.copyOf(all);
-        });
         int along; // counts clockwise around the ring
         if (cz == -ring && cx < ring) {
             along = cx + ring;
@@ -132,9 +154,37 @@ public final class Land {
         } else {
             along = 6 * ring + ring - cz;
         }
-        return list.get(along % list.size());
+        return rings.computeIfAbsent(ring, this::ring)[along];
     }
 
+    private Realm[] ring(int ring) {
+        Random r = new Random(seed * 31 + ring);
+        Map<Climate, List<Realm>> lists = new EnumMap<>(Climate.class);
+        for (Climate c : Climate.values()) {
+            List<Realm> all = new ArrayList<>((ring == 1 ? NEAR : ring == 2 ? WILD : HARSH).get(c));
+            Collections.shuffle(all, r);
+            lists.put(c, all);
+        }
+        Realm[] out = new Realm[8 * ring];
+        Map<Climate, Integer> used = new EnumMap<>(Climate.class);
+        for (int i = 0; i < out.length; i++) {
+            int step = i % (2 * ring);
+            int[] at = switch (i / (2 * ring)) {
+                case 0 -> new int[] {step - ring, -ring};
+                case 1 -> new int[] {ring, step - ring};
+                case 2 -> new int[] {ring - step, ring};
+                default -> new int[] {-ring, ring - step};
+            };
+            double way = Math.atan2(at[1], at[0] + (at[1] & 1) * 0.5) - north - SWIRL * ring;
+            double off = Math.abs(Math.IEEEremainder(way, 2 * Math.PI)); // 0 towards the cold, pi towards the heat
+            Climate c = off < COLD_SIDE ? Climate.COLD : off > Math.PI - HOT_SIDE ? Climate.HOT : Climate.MILD;
+            List<Realm> list = lists.get(c);
+            out[i] = list.get((used.merge(c, 1, Integer::sum) - 1) % list.size());
+        }
+        return out;
+    }
+
+    @Override
     public Realm realmAt(int x, int z) {
         return column(x, z).realm();
     }
@@ -144,12 +194,27 @@ public final class Land {
         return column(x, z).place();
     }
 
+    @Override
     public int heightAt(int x, int z) {
         return column(x, z).height();
     }
 
     public String biomeAt(int x, int z) {
         return column(x, z).biome();
+    }
+
+    @Override
+    public boolean bears(Sites.Kind kind, int x, int z) {
+        Column c = column(x, z);
+        boolean sunk = kind == Sites.Kind.WRECK;
+        return (c.wet == sunk || kind == Sites.Kind.WITCH_HUTS) && !c.crater && !c.lava && !c.open && !c.isle()
+                && Math.abs(road(x, z)) >= 6 && !(sunk && c.height > 50);
+    }
+
+    /** Newcomers arrive in the middle. */
+    @Override
+    public int clearance() {
+        return 270;
     }
 
     Column column(int x, int z) {
@@ -197,6 +262,8 @@ public final class Land {
         double height = 0;
         double total = 0;
         double skyShare = 0;
+        double hotShare = 0;
+        double ashShare = 0;
         double fire = 0;
         for (int i = 0; i < 9; i++) {
             double w = 1 - (dist[i] - best) / BLEND;
@@ -209,7 +276,10 @@ public final class Land {
             total += w;
             if (r == Realm.SKYLANDS) {
                 skyShare += w;
-            } else if (r == Realm.ASHLANDS) {
+            }
+            hotShare += r.hot() ? w : 0;
+            if (r == Realm.ASHLANDS) {
+                ashShare += w;
                 fire = Math.max(fire, smooth(VOLCANO + 60, VOLCANO, dist[i]));
             }
         }
@@ -219,24 +289,40 @@ public final class Land {
         boolean crater = realm == Realm.ASHLANDS && best < CRATER;
 
         double out = sea.layered(x / 1400.0, z / 1400.0, 3);
+        // Wherever a hot realm is the nearest it has at least a quarter of the say, so this is 1 all over it.
+        double dry = smooth(0.02, 0.24, hotShare / total);
+        height = Math.max(height, WATER + 2 - 30 * (1 - dry));
         double drowned = smooth(-0.24, -0.4, out) * smooth(950, 1300, fromHome) * (1 - fire);
         height = mix(height, 40 + 7 * n2, drowned);
 
-        double flow = Math.abs(river.layered(x / 780.0, z / 780.0, 2)) + 0.3 * (1 - smooth(90, 230, fromHome)) + 0.3 * fire + 0.15 * drowned;
+        double course = Math.abs(river.layered(x / 780.0, z / 780.0, 2));
+        double flow = course + 0.3 * (1 - smooth(90, 230, fromHome)) + 0.3 * dry;
+        // Close to the sea a river widens into a mouth that reaches it, even where it only runs by.
+        double mouth = 0.11 * smooth(-0.1, -0.27, out) * smooth(950, 1300, fromHome);
+        double banks = RIVER + mouth;
+        double valley = VALLEY + mouth;
         boolean bed = false;
-        if (flow < RIVER) {
-            double at = flow / RIVER;
+        if (flow < banks) {
+            double at = flow / banks;
             height = Math.min(height, 56 + 6.4 * at * at);
             bed = height < WATER;
-        } else if (flow < VALLEY && height > WATER + 1) {
-            height = mix(WATER + 1, height, smooth(RIVER, VALLEY, flow));
+        } else if (flow < valley && height > WATER + 1) {
+            height = mix(WATER + 1, height, smooth(banks, valley, flow));
+        }
+        double burn = course + 0.3 * (1 - smooth(0.6, 0.95, ashShare / total)) + 0.3 * fire + 0.3 * drowned;
+        boolean lava = burn < LAVA_RIVER;
+        if (lava) {
+            height = Math.min(height, 57 + 5 * Math.pow(burn / LAVA_RIVER, 2));
+        } else if (burn < LAVA_VALLEY && height > WATER + 1) {
+            height = mix(WATER + 1, height, smooth(LAVA_RIVER, LAVA_VALLEY, burn));
         }
         // The plaza is level, and the land runs up to it gently.
         height = mix(PLAZA_Y, height, smooth(PLAZA_RADIUS + 8, 90, fromHome));
 
         int top = (int) Math.round(height);
-        boolean wet = top < WATER && !crater;
-        boolean atSea = drowned > 0.5 && top < WATER;
+        lava &= top < WATER;
+        boolean wet = top < WATER && !crater && !lava;
+        boolean atSea = wet && (drowned > 0.5 || realm.hot()); // the only water in a hot realm is its shore
         double v = variety.layered(x / 170.0, z / 170.0, 2);
         String biome = wet ? waterBiome(realm, atSea, top, bed)
                 : drowned > 0.2 && top <= WATER + 2 ? cold(realm) ? "snowy_beach" : "beach" : biome(realm, top, v, fromHome);
@@ -252,8 +338,8 @@ public final class Land {
         }
         double u = under.layered(x / 240.0, z / 240.0, 2);
         Below below = u > 0.34 ? Below.LUSH : u < -0.38 ? Below.DRIPSTONE : Math.abs(u) < 0.035 ? Below.DEEP_DARK : Below.PLAIN;
-        boolean open = fromHome > 160 && flow > VALLEY && top > WATER + 4 && fire == 0 && under.at(x / 90.0 + 300, z / 90.0) > 0.3;
-        return new Column(x, z, top, atSea ? Realm.SEA : realm, atSea ? 0 : place, biome, isleTop, isleBottom, crater, wet, open, below);
+        boolean open = fromHome > 160 && Math.min(flow - mouth, burn) > VALLEY && top > WATER + 4 && fire == 0 && under.at(x / 90.0 + 300, z / 90.0) > 0.3;
+        return new Column(x, z, top, atSea ? Realm.SEA : realm, atSea ? 0 : place, biome, isleTop, isleBottom, crater, lava, wet, open, below);
     }
 
     private double shape(Realm realm, int x, int z, double n1, double n2, double n3, double ridge, double fromMiddle) {
@@ -270,11 +356,12 @@ public final class Land {
             case JUNGLE -> 75 + 9 * n1 + 10 * n2 + n3;
             case SKYLANDS -> 72 + 5 * n1 + 5 * n2;
             case FROSTSPIRE -> 84 + 8 * n1 + 118 * Math.pow(ridge, 3) + 6 * n2 + 1.5 * n3;
+            case FROSTPINE -> 74 + 6 * n1 + 6 * n2 + 0.5 * n3;
             case ASHLANDS -> volcano(76 + 7 * n1 + 7 * n2 + 2 * n3, fromMiddle, n3);
             case GLOOMWOOD -> 74 + 5 * n1 + 5 * n2;
             case REDROCK -> 69 + 3 * n2 + 15 * smooth(0.02, 0.09, n1 * 0.6 + n2 * 0.5) + 16 * smooth(0.22, 0.28, n1 * 0.6 + n2 * 0.5)
                     + 14 * smooth(0.42, 0.47, n1 * 0.6 + n2 * 0.5);
-            case SEA -> 40;
+            default -> 40;
         };
     }
 
@@ -290,7 +377,7 @@ public final class Land {
     }
 
     private static boolean cold(Realm realm) {
-        return realm == Realm.FROSTSPIRE;
+        return realm == Realm.FROSTSPIRE || realm == Realm.FROSTPINE;
     }
 
     private static String waterBiome(Realm realm, boolean atSea, int bottom, boolean bed) {
@@ -318,10 +405,11 @@ public final class Land {
             case SKYLANDS -> v > 0.15 ? "flower_forest" : "meadow";
             case FROSTSPIRE -> y > 150 ? v > 0 ? "jagged_peaks" : "frozen_peaks" : y > 112 ? v > 0 ? "grove" : "snowy_slopes"
                     : v > 0.28 ? "ice_spikes" : v > -0.1 ? "snowy_taiga" : "snowy_plains";
+            case FROSTPINE -> v > 0.32 ? "snowy_plains" : "snowy_taiga";
             case ASHLANDS -> "badlands";
             case GLOOMWOOD -> "pale_garden";
             case REDROCK -> y > 92 && v > 0 ? "wooded_badlands" : "badlands";
-            case SEA -> "ocean";
+            default -> "ocean";
         };
     }
 

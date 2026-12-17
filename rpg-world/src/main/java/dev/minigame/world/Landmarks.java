@@ -3,34 +3,44 @@ package dev.minigame.world;
 import org.bukkit.HeightMap;
 import org.bukkit.Material;
 import org.bukkit.Tag;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
+import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.Leaves;
-import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
 import org.bukkit.loot.LootTables;
 
 import java.util.Random;
 
-/** Things to find on the way: the giant trees of the Elderwood, and old ruins with something left in them. */
-final class Landmarks extends BlockPopulator {
+/** What to find on the way: the buildings of {@link Sites}, the giant trees of the Elderwood, and small ruins. */
+final class Landmarks extends SitePopulator {
 
     /** There's at most one ruin in each square of this many chunks. */
     private static final int RUIN_SQUARE = 18;
 
     private final Land land;
+    private final Sites sites;
 
-    Landmarks(Land land) {
+    Landmarks(Land land, Sites sites) {
+        super(sites);
         this.land = land;
+        this.sites = sites;
     }
 
     @Override
     public void populate(WorldInfo world, Random random, int chunkX, int chunkZ, LimitedRegion region) {
+        fillDungeons(region);
+        super.populate(world, random, chunkX, chunkZ, region);
+        Sites.Site site = sites.inSquareOf(chunkX, chunkZ).orElse(null);
         int x = (chunkX << 4) + 8;
         int z = (chunkZ << 4) + 8;
         Land.Column c = land.column(x, z);
         if (c.wet() || c.isle() || c.realm() == Realm.HEARTLANDS || Math.abs(land.road(x, z)) < 12) {
+            return;
+        }
+        if (site != null && Math.hypot(site.x() - x, site.z() - z) < site.kind().reach + 16) {
             return;
         }
         Random rng = new Random(Land.hash(world.getSeed() + 11, chunkX, chunkZ));
@@ -38,6 +48,30 @@ final class Landmarks extends BlockPopulator {
             giant(region, x, c.height(), z, rng);
         } else if (ruinHere(world.getSeed(), chunkX, chunkZ) && level(x, z)) {
             ruin(region, x, c.height(), z, c.realm(), rng);
+        }
+    }
+
+    /** The game's own little dungeons count as decoration, so they come anyway; what makes one goes. */
+    private static void fillDungeons(LimitedRegion region) {
+        for (BlockState s : region.getTileEntities()) {
+            if (!(s instanceof CreatureSpawner)) {
+                continue;
+            }
+            for (int x = s.getX() - 5; x <= s.getX() + 5; x++) {
+                for (int z = s.getZ() - 5; z <= s.getZ() + 5; z++) {
+                    for (int y = s.getY() - 1; y <= s.getY() + 5; y++) {
+                        if (!region.isInRegion(x, y, z)) {
+                            continue;
+                        }
+                        Material m = region.getType(x, y, z);
+                        if (m == Material.SPAWNER || m == Material.CHEST) {
+                            region.setType(x, y, z, Material.CAVE_AIR);
+                        } else if (m == Material.COBBLESTONE || m == Material.MOSSY_COBBLESTONE) {
+                            region.setType(x, y, z, y < 0 ? Material.DEEPSLATE : Material.STONE);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -125,7 +159,7 @@ final class Landmarks extends BlockPopulator {
             case REDROCK -> new Material[] {Material.CUT_RED_SANDSTONE, Material.SMOOTH_RED_SANDSTONE, Material.CHISELED_RED_SANDSTONE};
             case ASHLANDS -> new Material[] {Material.POLISHED_BLACKSTONE_BRICKS, Material.CRACKED_POLISHED_BLACKSTONE_BRICKS,
                     Material.CHISELED_POLISHED_BLACKSTONE};
-            case FROSTSPIRE -> new Material[] {Material.STONE_BRICKS, Material.PACKED_ICE, Material.CHISELED_STONE_BRICKS};
+            case FROSTSPIRE, FROSTPINE -> new Material[] {Material.STONE_BRICKS, Material.PACKED_ICE, Material.CHISELED_STONE_BRICKS};
             default -> new Material[] {Material.MOSSY_STONE_BRICKS, Material.CRACKED_STONE_BRICKS, Material.CHISELED_STONE_BRICKS};
         };
     }

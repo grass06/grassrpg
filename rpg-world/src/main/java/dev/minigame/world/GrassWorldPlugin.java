@@ -14,11 +14,14 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Makes the world, and tells players where in it they are. */
@@ -26,7 +29,9 @@ public final class GrassWorldPlugin extends JavaPlugin implements Listener {
 
     private static final Title.Times TIMES = Title.Times.times(Duration.ofMillis(500), Duration.ofSeconds(2), Duration.ofSeconds(1));
 
-    private final GrassGenerator generator = new GrassGenerator();
+    private final GrassGenerator overworld = new GrassGenerator();
+    private final RealmGenerator nether = new NetherGenerator();
+    private final RealmGenerator end = new EndGenerator();
     /** The place each player was last told about, and the one they were in a moment ago. */
     private final Map<UUID, String> told = new HashMap<>();
     private final Map<UUID, String> before = new HashMap<>();
@@ -34,18 +39,31 @@ public final class GrassWorldPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getServicesManager().register(Country.class, new Country() {
+            @Override
+            public Optional<String> realm(World world, int x, int z) {
+                return world.getGenerator() instanceof RealmGenerator g ? Optional.of(g.realm(world, x, z).name()) : Optional.empty();
+            }
+
+            @Override
+            public List<Place> places(World world, int x, int z, int range) {
+                return !(world.getGenerator() instanceof RealmGenerator g) ? List.of() : g.sites(world).near(x, z, range).stream()
+                        .map(s -> new Place(s.kind().name(), new int[] {s.x(), s.y(), s.z()}, s.home(), s.chest())).toList();
+            }
+        }, this, ServicePriority.Normal);
         getServer().getScheduler().runTaskTimer(this, this::look, 40L, 20L);
     }
 
+    /** In bukkit.yml: {@code GrassWorld}, {@code GrassWorld:nether} and {@code GrassWorld:end}. */
     @Override
     public ChunkGenerator getDefaultWorldGenerator(String worldName, String id) {
-        return generator;
+        return "nether".equals(id) ? nether : "end".equals(id) ? end : overworld;
     }
 
     @EventHandler
     public void onLoad(WorldLoadEvent e) {
         World w = e.getWorld();
-        if (w.getGenerator() == generator) {
+        if (w.getGenerator() == overworld) {
             w.setSpawnLocation(GrassGenerator.spawn(w));
             w.setGameRule(GameRules.RESPAWN_RADIUS, 2);
         }
@@ -59,16 +77,15 @@ public final class GrassWorldPlugin extends JavaPlugin implements Listener {
 
     private void look() {
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.getWorld().getGenerator() != generator) {
+            if (!(p.getWorld().getGenerator() instanceof RealmGenerator g)) {
                 continue;
             }
             Location at = p.getLocation();
-            Land land = generator.land(p.getWorld());
-            Realm realm = land.realmAt(at.getBlockX(), at.getBlockZ());
+            Realm realm = g.realm(p.getWorld(), at.getBlockX(), at.getBlockZ());
             if (realm == Realm.ASHLANDS && at.getY() > 60) {
                 p.spawnParticle(Particle.ASH, at.clone().add(0, 4, 0), 60, 12, 6, 12, 0);
             }
-            String name = realm.name(land.placeAt(at.getBlockX(), at.getBlockZ()));
+            String name = realm.name(g.place(p.getWorld(), at.getBlockX(), at.getBlockZ()));
             // Only once they've been there for a second, so walking along a border doesn't flicker.
             boolean stayed = name.equals(before.put(p.getUniqueId(), name));
             if (stayed && !name.equals(told.put(p.getUniqueId(), name))) {

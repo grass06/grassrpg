@@ -7,7 +7,6 @@ import org.bukkit.World;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
-import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
 
 import java.util.List;
@@ -17,9 +16,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Turns {@link Land} into blocks: the rock and water, the caves, what covers the ground, the roads and
- * the plaza. Ores, plants, animals and structures are left to the game, which goes by the biomes.
+ * the plaza. Ores, plants and animals are left to the game, which goes by the biomes;
+ * what people have built there comes from {@link Landmarks}.
  */
-final class GrassGenerator extends ChunkGenerator {
+final class GrassGenerator extends RealmGenerator {
 
     private static final Material[] BANDS = {Material.TERRACOTTA, Material.ORANGE_TERRACOTTA, Material.ORANGE_TERRACOTTA, Material.TERRACOTTA,
             Material.YELLOW_TERRACOTTA, Material.TERRACOTTA, Material.BROWN_TERRACOTTA, Material.RED_TERRACOTTA, Material.ORANGE_TERRACOTTA,
@@ -28,18 +28,35 @@ final class GrassGenerator extends ChunkGenerator {
     private static final int ISLE_GAP = 25;
 
     /** Everything worked out once per seed. */
-    private record Made(Land land, Noise tunnelA, Noise tunnelB, Noise halls, Noise patches) {
+    private record Made(Land land, Sites sites, Noise tunnelA, Noise tunnelB, Noise halls, Noise patches) {
     }
 
     private final Map<Long, Made> made = new ConcurrentHashMap<>();
 
     private Made of(WorldInfo world) {
-        return made.computeIfAbsent(world.getSeed(), s -> new Made(new Land(s), new Noise(s + 101), new Noise(s + 102),
-                new Noise(s + 103), new Noise(s + 104)));
+        return made.computeIfAbsent(world.getSeed(), s -> {
+            Land land = new Land(s);
+            return new Made(land, new Sites(s, land), new Noise(s + 101), new Noise(s + 102), new Noise(s + 103), new Noise(s + 104));
+        });
     }
 
     Land land(WorldInfo world) {
         return of(world).land;
+    }
+
+    @Override
+    Realm realm(WorldInfo world, int x, int z) {
+        return land(world).realmAt(x, z);
+    }
+
+    @Override
+    int place(WorldInfo world, int x, int z) {
+        return land(world).placeAt(x, z);
+    }
+
+    @Override
+    Sites sites(WorldInfo world) {
+        return of(world).sites;
     }
 
     // ------------------------------------------------------------------ rock, water and caves
@@ -73,7 +90,7 @@ final class GrassGenerator extends ChunkGenerator {
                 }
             }
             for (int y = c.height() + 1; y <= (c.crater() ? Land.CRATER_LAVA : Land.WATER); y++) {
-                data.setBlock(x, y, z, c.crater() ? Material.LAVA : Material.WATER);
+                data.setBlock(x, y, z, c.crater() || c.lava() ? Material.LAVA : Material.WATER);
             }
             if (c.isle()) {
                 for (int y = Math.max(c.isleBottom(), c.height() + ISLE_GAP); y <= c.isleTop(); y++) {
@@ -105,7 +122,7 @@ final class GrassGenerator extends ChunkGenerator {
             Land.Column c = columns[i];
             int x = i >> 4;
             int z = i & 15;
-            int roof = c.crater() ? 60 : c.open() ? c.height() : c.height() - (c.wet() ? 12 : 9);
+            int roof = c.crater() ? 60 : c.open() ? c.height() : c.height() - (c.wet() || c.lava() ? 12 : 9);
             for (int y = from; y <= roof && (y - from) / 4 + 1 < layers; y++) {
                 int layer = (y - from) / 4;
                 double up = ((y - from) & 3) / 4.0;
@@ -114,14 +131,6 @@ final class GrassGenerator extends ChunkGenerator {
                 }
             }
         }
-    }
-
-    /** A value at block x, z of a chunk, from a grid with one every four blocks. */
-    private static double between(double[] grid, int x, int z) {
-        int g = (x >> 2) * 5 + (z >> 2);
-        double fx = (x & 3) / 4.0;
-        double fz = (z & 3) / 4.0;
-        return (grid[g] * (1 - fz) + grid[g + 1] * fz) * (1 - fx) + (grid[g + 5] * (1 - fz) + grid[g + 6] * fz) * fx;
     }
 
     @Override
@@ -254,7 +263,7 @@ final class GrassGenerator extends ChunkGenerator {
 
     private static void road(Land land, Land.Column c, int dx, int dz, ChunkData data) {
         double side = land.road(c.x(), c.z());
-        if (side == Double.MAX_VALUE) {
+        if (side == Double.MAX_VALUE || c.lava()) {
             return;
         }
         int along = land.roadAlong(c.x(), c.z());
@@ -305,7 +314,7 @@ final class GrassGenerator extends ChunkGenerator {
 
     @Override
     public List<BlockPopulator> getDefaultPopulators(World world) {
-        return List.of(new Landmarks(land(world)));
+        return List.of(new Landmarks(land(world), sites(world)));
     }
 
     @Override
@@ -323,35 +332,5 @@ final class GrassGenerator extends ChunkGenerator {
     /** In front of the stone, looking at it. */
     static Location spawn(World world) {
         return new Location(world, 0.5, Land.PLAZA_Y + 1, 6.5, 180, 0);
-    }
-
-    @Override
-    public boolean shouldGenerateNoise() {
-        return false;
-    }
-
-    @Override
-    public boolean shouldGenerateSurface() {
-        return false;
-    }
-
-    @Override
-    public boolean shouldGenerateCaves() {
-        return false;
-    }
-
-    @Override
-    public boolean shouldGenerateDecorations() {
-        return true;
-    }
-
-    @Override
-    public boolean shouldGenerateMobs() {
-        return true;
-    }
-
-    @Override
-    public boolean shouldGenerateStructures() {
-        return true;
     }
 }

@@ -46,7 +46,7 @@ class LandTest {
                 }
             }
             seen.add(Realm.SEA); // how far off the sea is does differ
-            assertEquals(EnumSet.allOf(Realm.class), seen, "seed " + seed);
+            assertEquals(EnumSet.range(Realm.HEARTLANDS, Realm.SEA), seen, "seed " + seed);
         }
     }
 
@@ -67,6 +67,41 @@ class LandTest {
             }
         }
         assertTrue(steepest <= 14, "steepest step " + steepest);
+    }
+
+    @Test
+    void noWaterRunsThroughTheHotRealms() {
+        int lava = 0;
+        for (long seed : SEEDS) {
+            Land land = new Land(seed);
+            for (int x = -3000; x <= 3000; x += 9) {
+                for (int z = -3000; z <= 3000; z += 9) {
+                    Land.Column c = land.column(x, z);
+                    assertFalse(c.realm().hot() && c.biome().endsWith("river"), () -> "seed " + seed + ": " + c);
+                    assertFalse(c.lava() && c.realm() != Realm.ASHLANDS, c::toString);
+                    lava += c.lava() ? 1 : 0;
+                }
+            }
+        }
+        assertTrue(lava > 100, "lava runs instead: " + lava);
+    }
+
+    @Test
+    void snowNeverLiesNextToHeat() {
+        Set<Realm> cold = EnumSet.of(Realm.FROSTSPIRE, Realm.FROSTPINE);
+        Set<Realm> hot = EnumSet.of(Realm.DUNES, Realm.REDROCK, Realm.ASHLANDS, Realm.JUNGLE, Realm.VELD);
+        for (long seed = 0; seed < 60; seed++) {
+            Land land = new Land(seed);
+            for (int x = -5000; x <= 5000; x += 100) {
+                for (int z = -5000; z <= 5000; z += 100) {
+                    if (cold.contains(land.realmAt(x, z))) {
+                        for (int[] d : new int[][] {{200, 0}, {-200, 0}, {0, 200}, {0, -200}}) {
+                            assertFalse(hot.contains(land.realmAt(x + d[0], z + d[1])), "seed " + seed + " at " + x + ", " + z);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Test
