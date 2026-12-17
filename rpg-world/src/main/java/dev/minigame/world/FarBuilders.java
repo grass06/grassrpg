@@ -275,7 +275,9 @@ final class FarBuilders {
             w.put(s * 2, 16, -12, "magenta_stained_glass");
         }
         w.put(0, 18, -9, "sea_lantern");
-        w.gift(0, 14, -11, "south", Material.ELYTRA);
+        if (w.site.winged()) {
+            w.gift(0, 14, -11, "south", Material.ELYTRA);
+        }
         w.loot(-3, 14, -9, "east", LootTables.END_CITY_TREASURE);
         w.put(3, 14, -10, "brewing_stand");
         w.box(0, 14, 1, 0, 30, 1, "purpur_pillar"); // mast and sails

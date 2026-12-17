@@ -16,6 +16,8 @@ public final class Sites {
     /** Chunks across a square. */
     static final int SQUARE = 14;
     private static final int TRIES = 10;
+    /** One ship in this many has an elytra. */
+    private static final int WINGED_SHIPS = 50;
 
     /**
      * What can stand somewhere. Offsets are in blocks from the middle of the site, before it's turned,
@@ -87,6 +89,11 @@ public final class Sites {
         /** Where the treasure they guard is, or null. */
         public int[] chest() {
             return kind.chest == null ? null : at(kind.chest);
+        }
+
+        /** True for the few ships with an elytra aboard: there are some 150 ships within 2000 blocks of the End's middle. */
+        boolean winged() {
+            return kind == Kind.VOID_SHIP && Math.floorMod(Land.hash(77, x, z), WINGED_SHIPS) == 0;
         }
 
         private int[] at(int[] offset) {

@@ -61,4 +61,14 @@ class SitesTest {
             assertEquals(6, Math.hypot(s.chest()[0] - s.home()[0], s.chest()[2] - s.home()[2]), 1e-9);
         }
     }
+
+    @Test
+    void anElytraIsARareFindButThereAreSome() {
+        for (long seed : new long[] {1, 42, -77}) {
+            List<Sites.Site> sites = new Sites(seed + 61, new Voids(seed)).near(0, 0, 5000);
+            long ships = sites.stream().filter(s -> s.kind() == Sites.Kind.VOID_SHIP).count();
+            long winged = sites.stream().filter(Sites.Site::winged).count();
+            assertTrue(winged >= 5 && winged < ships / 25, winged + " of " + ships);
+        }
+    }
 }

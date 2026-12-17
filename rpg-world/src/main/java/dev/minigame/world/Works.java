@@ -42,7 +42,7 @@ final class Works {
 
     final Random rng;
     private final LimitedRegion region;
-    private final Sites.Site site;
+    final Sites.Site site;
     /** Fences and the like, which have to be joined to what's next to them. */
     private final List<Joint> joints = new ArrayList<>();
 
