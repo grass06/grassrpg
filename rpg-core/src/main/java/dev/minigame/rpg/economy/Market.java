@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class Market {
 
     public static final double MAX_MULTIPLIER = 4.0;
-    public static final double MIN_MULTIPLIER = 0.25;
+    public static final double MIN_MULTIPLIER = 0.1;
     private static final double UNIT_ELASTICITY = 0.01;   // each unit traded moves the price ~1%
     private static final double DECAY = 0.05;             // fraction of the gap to base closed per tick
     private static final double SETTLED = 1e-6;           // closer to base than this isn't worth saving
@@ -93,7 +93,9 @@ public final class Market {
         double m = g.multiplier;
         double total = 0;
         for (int i = 0; i < quantity; i++) {
-            double exact = g.base.copper() * m * inflationIndex;
+            // Merchants pay less for what's been sold to them in heaps, but never sell it on for less than it's
+            // worth: otherwise what a farm dumps could be bought back cheap and crafted into something dearer.
+            double exact = g.base.copper() * (buying ? Math.max(1.0, m) : m) * inflationIndex;
             long rounded = Math.round(exact);
             total += buying ? Math.max(1, rounded) : Math.min(exact, Math.max(1, rounded));
             m = clampMultiplier(m * (buying ? 1.0 + UNIT_ELASTICITY : 1.0 - UNIT_ELASTICITY));

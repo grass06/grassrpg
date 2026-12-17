@@ -35,6 +35,19 @@ class MarketTest {
     }
 
     @Test
+    void whatWasDumpedCanNotBeBoughtBackCheap() {
+        Market m = new Market();
+        m.register("iron", Money.ofCopper(40));
+        for (int i = 0; i < 500; i++) {
+            m.sell("iron", 1); // an iron farm empties itself at a merchant's
+        }
+        assertEquals(Market.MIN_MULTIPLIER, m.multiplier("iron"), 1e-9);
+        assertEquals(40 * 9, TradeService.quoteBuy(m, "iron", 9, new TradeTerms(100, 80)).copper(),
+                "buying still costs the full price, so the ingots can't be crafted into blocks and sold for more");
+        assertEquals(3, TradeService.quoteSell(m, "iron", 1).copper(), "a tenth of the price, less the merchant's cut");
+    }
+
+    @Test
     void priceIsBoundedNoMatterHowMuchIsBoughtOrSold() {
         Market m = market();
         for (int i = 0; i < 100; i++) {
