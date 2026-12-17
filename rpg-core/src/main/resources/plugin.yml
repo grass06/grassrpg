@@ -20,6 +20,10 @@ commands:
     description: Found and manage a guild, a band of adventurers from any kingdom
     usage: /guild [create <tag> <name>|info [guild]|invite <player>|join [guild]|leave|members|deposit <amount>|withdraw <amount>|list|kick <player>|promote <player>|demote <player>|leader <player>|disband|chat <message>]
     aliases: [g]
+  carriage:
+    description: Find the carriages you have left somewhere
+    usage: /carriage
+    aliases: [carriages]
   gc:
     description: Talk to your guild
     usage: /gc <message>

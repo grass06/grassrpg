@@ -51,6 +51,11 @@ public final class GuiFont {
         // This one has an empty scroll to write on.
         String label = Jobs.CARPENTER.skillId().equals(skillId) ? "Carpentry"
                 : Jobs.TAILOR.skillId().equals(skillId) ? "Tailor's Bench" : "Workshop";
+        return scrollTitle(label);
+    }
+
+    /** Title for any other small screen, written on a scroll. */
+    static Component scrollTitle(String label) {
         return panel(Panel.GENERIC)
                 .append(Component.text(space(MIDDLE - width(label) / 2)).font(GUI_FONT))
                 .append(Component.text(label, NamedTextColor.DARK_GRAY).font(PLAIN_FONT));

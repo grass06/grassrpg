@@ -73,6 +73,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private static final String VILLAGE_FACTION = "village";
     private dev.minigame.rpg.monster.Monsters monsters;
     private dev.minigame.rpg.monster.Lairs lairs;
+    private dev.minigame.rpg.carriage.Carriages carriages;
     private QuestDesk quests;
     private boolean lairsLoaded;
     private BukkitTask autosaveTask;
@@ -204,6 +205,15 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         marketTask = getServer().getScheduler()
                 .runTaskTimer(this, market::decayTick, 20L * 60L, 20L * 60L);
 
+        carriages = new dev.minigame.rpg.carriage.Carriages(this);
+        getServer().getPluginManager().registerEvents(carriages, this);
+        getServer().getScheduler().runTaskTimer(this, carriages::tick, 1L, 1L);
+        var carriage = getCommand("carriage");
+        if (carriage != null) {
+            carriage.setExecutor(carriages);
+            carriage.setTabCompleter(carriages);
+        }
+
         validateItemIds();
         getLogger().info("GrassRPG core enabled.");
     }
@@ -282,6 +292,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (carriages != null) {
+            carriages.close();
+        }
         if (monsters != null) {
             monsters.clear(getServer().getWorlds());
         }

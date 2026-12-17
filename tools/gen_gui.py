@@ -26,7 +26,7 @@ PANELS = {
     "bakery": (3, 36, 140, CRAFT),
     "kitchen": (3, 36, 140, CRAFT),
     "forge": (3, 36, 114, CRAFT),
-    "shop": (6, 18, 120, GOODS + [45, 49, 53]),
+    "shop": (6, 18, 120, GOODS + [45, 47, 49, 53]),
     "generic": (3, 36, 110, CRAFT),
 }
 

@@ -1,11 +1,13 @@
 package dev.minigame.rpg.gui;
 
+import dev.minigame.rpg.carriage.CarriageItem;
 import dev.minigame.rpg.economy.Goods;
 import dev.minigame.rpg.economy.InsufficientFundsException;
 import dev.minigame.rpg.economy.Market;
 import dev.minigame.rpg.economy.Money;
 import dev.minigame.rpg.economy.TradeService;
 import dev.minigame.rpg.economy.TradeTerms;
+import dev.minigame.rpg.npc.Mannequins;
 import dev.minigame.rpg.profile.PlayerProfile;
 import dev.minigame.rpg.visual.PackTextures;
 import io.papermc.paper.datacomponent.DataComponentTypes;
@@ -42,6 +44,7 @@ public final class ShopMenu implements RpgMenu {
             28, 29, 30, 31, 32, 33, 34,
             37, 38, 39, 40, 41, 42, 43};
     private static final int PREV_SLOT = 45;
+    private static final int STABLE_SLOT = 47;
     private static final int PURSE_SLOT = 49;
     private static final int NEXT_SLOT = 53;
     private static final int BULK = 8;
@@ -87,6 +90,7 @@ public final class ShopMenu implements RpgMenu {
             slotToGood.put(GOOD_SLOTS[i], good);
         }
         inventory.setItem(PURSE_SLOT, purseIcon());
+        inventory.setItem(STABLE_SLOT, button(Mannequins.model("grassrpg:carriage/cart"), "Carriages"));
         if (page > 0) {
             inventory.setItem(PREV_SLOT, button(new ItemStack(Material.ARROW), "Previous page"));
         }
@@ -166,6 +170,10 @@ public final class ShopMenu implements RpgMenu {
         if (rawSlot == NEXT_SLOT && page < pageCount() - 1) {
             page++;
             populate();
+            return;
+        }
+        if (rawSlot == STABLE_SLOT) {
+            player.openInventory(new StableMenu(profile).getInventory());
             return;
         }
         Goods.Good good = slotToGood.get(rawSlot);
@@ -256,6 +264,10 @@ public final class ShopMenu implements RpgMenu {
                         .append(Component.text(" for all " + stack.getAmount()));
             }
             player.sendMessage(price.append(Component.text(".")));
+            return;
+        }
+        if (CarriageItem.in(stack) != null) {
+            player.sendMessage(Component.text("The merchant doesn't buy carriages back.", NamedTextColor.RED));
             return;
         }
         if (holdsItems(stack)) {
