@@ -8,6 +8,7 @@ import dev.minigame.rpg.crown.CrownPlan.Spot;
 import dev.minigame.rpg.crown.Lay;
 import dev.minigame.rpg.economy.Money;
 import dev.minigame.rpg.kingdom.City;
+import dev.minigame.rpg.kingdom.ClaimMap;
 import dev.minigame.rpg.kingdom.Kingdom;
 import dev.minigame.rpg.kingdom.KingdomService;
 import dev.minigame.rpg.monster.Regions;
@@ -47,6 +48,8 @@ final class Crowns {
     private static final Money TREASURY = Money.of(0, 20, 0, 0);
     /** Blocks between the outskirts of one of these cities and of any other. */
     private static final int BETWEEN = 40;
+    /** And between them and land that players have claimed, so there's room left for a kingdom of their own to grow. */
+    private static final int ROOM = 250;
 
     private record Square(String world, int x, int z) {
     }
@@ -84,6 +87,7 @@ final class Crowns {
 
     private final Plugin plugin;
     private final KingdomService kingdoms;
+    private final ClaimMap claims;
     private final CityWorks works;
     private final Regions regions;
     private final CrownLedger ledger;
@@ -91,9 +95,10 @@ final class Crowns {
     private final Map<String, Optional<Lay>> lays = new HashMap<>();
     private Attempt current;
 
-    Crowns(Plugin plugin, KingdomService kingdoms, CityWorks works, Regions regions, CrownLedger ledger) {
+    Crowns(Plugin plugin, KingdomService kingdoms, ClaimMap claims, CityWorks works, Regions regions, CrownLedger ledger) {
         this.plugin = plugin;
         this.kingdoms = kingdoms;
+        this.claims = claims;
         this.works = works;
         this.regions = regions;
         this.ledger = ledger;
@@ -342,10 +347,15 @@ final class Crowns {
         return level >= CityLayout.WALL_LEVEL ? builder.checkWall() : null;
     }
 
-    /** True if somebody's city has taken the place, or most of it, since the world was planned. */
+    /** True if there's a city or players' land too near by now. */
     private boolean crowded(World world, Spot spot) {
         int reach = CrownPlan.reach(spot.districts()) + BETWEEN;
+        int room = CrownPlan.reach(spot.districts()) + ROOM;
         for (Kingdom k : kingdoms.all()) {
+            if (!k.natural() && claims.claimsOf(k.id()).stream().anyMatch(c -> c.world().equals(world.getName())
+                    && Math.abs(c.x() * 16 + 8 - spot.x()) < room && Math.abs(c.z() * 16 + 8 - spot.z()) < room)) {
+                return true;
+            }
             for (City c : k.cities()) {
                 CityLayout layout = CityWorks.layout(k, c);
                 if (c.world().equals(world.getName()) && Math.abs(c.x() - spot.x()) < reach + layout.reachX(City.MAX_LEVEL)

@@ -202,7 +202,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 .runTaskTimer(this, dummies::tick, dummies.tickPeriod(), dummies.tickPeriod());
         // These end with the plugin, when the server cancels all of its tasks.
         if (getConfig().getBoolean("kingdoms.natural", true)) {
-            Crowns crowns = new Crowns(this, kingdoms, cityWorks, CountryRegions.find(getServer()), ledger);
+            Crowns crowns = new Crowns(this, kingdoms, claims, cityWorks, CountryRegions.find(getServer()), ledger);
             getServer().getScheduler().runTaskTimer(this, crowns::tick, 60L, Crowns.PERIOD);
             Roadworks roads = new Roadworks(this, kingdoms, claims, spawnZone, crowns);
             getServer().getScheduler().runTaskTimer(this, roads::tick, 100L, Roadworks.PERIOD);
