@@ -59,6 +59,10 @@ import java.util.UUID;
  */
 final class CombatListener implements Listener {
 
+    /** How many times a plain monster's reward a boss gives, for its health. */
+    private static final int BOSS_COINS = 5;
+    private static final int BOSS_XP = 3;
+
     private static final double BOLT_RANGE = 22;
     private static final int BOLT_TICKS = 12;
 
@@ -161,6 +165,8 @@ final class CombatListener implements Listener {
         Optional<MonsterKind> kind = monsters.kind(mob);
         int level = monsters.level(mob);
         double weight = monsters.weight(mob);
+        // A boss is a fight of minutes, not seconds, and is worth more than its health alone says.
+        boolean boss = kind.filter(MonsterKind::isBoss).isPresent();
         for (UUID id : damage.keySet()) {
             Player p = mob.getServer().getPlayer(id);
             double share = total <= 0 ? 0 : damage.get(id) / total;
@@ -174,8 +180,8 @@ final class CombatListener implements Listener {
                 worth *= fatigue.record(id, mob.getX(), mob.getZ(), System.currentTimeMillis());
             }
             // Fighting together pays: half the XP is the same however many share the kill.
-            long xp = fighters.fromMonster(p, Math.round(Scaling.xp(level, weight) * (0.5 + 0.5 * share) * worth * (monsters.bred(mob) ? 0.3 : 1)));
-            long coins = monsters.bred(mob) ? 0 : Math.round(Scaling.coins(level, weight) * share * worth);
+            long xp = fighters.fromMonster(p, Math.round(Scaling.xp(level, weight) * (0.5 + 0.5 * share) * worth * (monsters.bred(mob) ? 0.3 : 1) * (boss ? BOSS_XP : 1)));
+            long coins = monsters.bred(mob) ? 0 : Math.round(Scaling.coins(level, weight) * share * worth * (boss ? BOSS_COINS : 1));
             fighters.train(p, skill, xp);
             fighters.profile(p).purse().deposit(Money.ofCopper(coins));
             Component line = Component.text("+" + xp + " " + skill + " xp", NamedTextColor.AQUA);

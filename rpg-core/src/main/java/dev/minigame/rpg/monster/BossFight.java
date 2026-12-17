@@ -180,7 +180,7 @@ final class BossFight {
                 boolean crown = kind.boss() == MonsterKind.Boss.CROWN;
                 mob.getWorld().playSound(mob.getLocation(), crown ? Sound.ITEM_CROSSBOW_SHOOT : Sound.BLOCK_AZALEA_LEAVES_BREAK, 3f, 0.6f);
                 for (Player p : mob.getWorld().getPlayers()) {
-                    if (Monsters.fair(p) && p.getLocation().distanceSquared(mob.getLocation()) < 22 * 22) {
+                    if (Monsters.fair(p) && monsters.foe(mob, p) && p.getLocation().distanceSquared(mob.getLocation()) < 22 * 22) {
                         Location under = p.getLocation();
                         mark(under, 2.5);
                         later(WIND_UP, () -> blast(under, 2.5, 8));
@@ -249,7 +249,7 @@ final class BossFight {
                 debris.createBlockData());
         for (Player p : at.getWorld().getPlayers()) {
             Vector away = p.getLocation().toVector().subtract(at.toVector());
-            if (Monsters.fair(p) && Math.abs(away.getY()) < 3 && Math.hypot(away.getX(), away.getZ()) <= radius) {
+            if (Monsters.fair(p) && monsters.foe(mob, p) && Math.abs(away.getY()) < 3 && Math.hypot(away.getX(), away.getZ()) <= radius) {
                 p.setNoDamageTicks(0); // or a bite just before would be a shield against it
                 p.damage(damage, mob);
                 if (kind.sting() != null) {

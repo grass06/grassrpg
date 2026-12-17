@@ -45,7 +45,8 @@ final class Crowns {
     static final int PERIOD = 5;
     /** Cities go up when a player comes this near, and the land is planned from a little further. */
     private static final int BUILT_WITHIN = 1300;
-    private static final Money TREASURY = Money.of(0, 20, 0, 0);
+    /** What an old kingdom has put by, and grows back to after a war: a victor takes a quarter of it. */
+    static final Money TREASURY = Money.of(0, 4, 0, 0);
     /** Blocks between the outskirts of one of these cities and of any other. */
     private static final int BETWEEN = 40;
     /** And between them and land that players have claimed, so there's room left for a kingdom of their own to grow. */

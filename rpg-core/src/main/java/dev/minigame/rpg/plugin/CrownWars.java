@@ -60,8 +60,10 @@ final class CrownWars implements Listener {
     static final int PERIOD = 20;
     /** How long two kingdoms leave each other alone after a war that was decided, and after a truce. */
     static final long PEACE = 24 * 3600_000L;
-    static final long TRUCE = 2 * 3600_000L;
-    static final Money TRIBUTE = Money.of(0, 0, 50, 0);
+    static final long TRUCE = 6 * 3600_000L;
+    static final Money TRIBUTE = Money.of(0, 0, 25, 0);
+    /** Copper an old kingdom puts by every minute, until it has its {@link Crowns#TREASURY} again: about 43s a day. */
+    private static final long REGROW = 3;
     private static final long DAY = 24 * 3600_000L;
     /** At most this many days' tribute is waiting after a quiet time. */
     private static final int ARREARS = 3;
@@ -439,7 +441,7 @@ final class CrownWars implements Listener {
         }
     }
 
-    private boolean enemies(UUID natural, Player p) {
+    boolean enemies(UUID natural, Player p) {
         return kingdoms.kingdomOf(p.getUniqueId()).flatMap(k -> wars.ongoingWarBetween(k.id(), natural))
                 .filter(w -> w.state() == WarState.ACTIVE).isPresent();
     }
@@ -494,6 +496,12 @@ final class CrownWars implements Listener {
     // ------------------------------------------------------------------ tribute
 
     private void collect() {
+        for (Kingdom k : kingdoms.all()) {
+            long short_ = Crowns.TREASURY.copper() - k.treasury().balance().copper();
+            if (k.natural() && short_ > 0) {
+                k.treasury().deposit(Money.ofCopper(Math.min(REGROW, short_)));
+            }
+        }
         long time = System.currentTimeMillis();
         ledger.overlords().forEach((vassal, lord) -> {
             Kingdom from = kingdoms.byId(vassal).orElse(null);

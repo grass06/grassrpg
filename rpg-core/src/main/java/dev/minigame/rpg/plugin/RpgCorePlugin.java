@@ -211,6 +211,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, cityWorks::tick, 1L, 1L);
         crownWars = new CrownWars(kingdoms, wars, claims, spawnZone, monsters, cityWorks, ledger);
         getServer().getPluginManager().registerEvents(crownWars, this);
+        monsters.setFoes(crownWars::enemies);
         getServer().getScheduler().runTaskTimer(this, crownWars::tick, CrownWars.PERIOD, CrownWars.PERIOD);
         scars = new Scars(claims, crownWars::fighting, getDataFolder().toPath().resolve("war-damage.txt"), getLogger());
         getServer().getPluginManager().registerEvents(scars, this);

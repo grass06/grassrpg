@@ -104,6 +104,18 @@ public final class Monsters {
         return Optional.ofNullable(e.getPersistentDataContainer().get(kindKey, PersistentDataType.STRING)).flatMap(MonsterKind::byId);
     }
 
+    private java.util.function.BiPredicate<UUID, Player> foes = (banner, p) -> true;
+
+    /** Who the soldiers of a kingdom are at war with. */
+    public void setFoes(java.util.function.BiPredicate<UUID, Player> foes) {
+        this.foes = foes;
+    }
+
+    /** True if this monster would fight this player: soldiers only fight their kingdom's enemies. */
+    public boolean foe(Entity monster, Player p) {
+        return banner(monster).map(b -> foes.test(b, p)).orElse(true);
+    }
+
     /** The kingdom it fights for, if it's a soldier. */
     public Optional<UUID> banner(Entity e) {
         return Optional.ofNullable(e.getPersistentDataContainer().get(bannerKey, PersistentDataType.STRING)).map(UUID::fromString);
