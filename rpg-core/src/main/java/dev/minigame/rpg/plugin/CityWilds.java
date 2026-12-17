@@ -28,7 +28,7 @@ final class CityWilds implements Wilds {
     private static final int LAIR_FROM_CLAIM = 3;
 
     /** A city and how far it reaches from its castle. */
-    private record Zone(City city, int rx, int rz) {
+    private record Zone(City city, int rx, int rz, boolean natural) {
         double distance(String world, double x, double z) {
             return !city.world().equals(world) ? Double.MAX_VALUE
                     : Math.hypot(Math.max(0, Math.abs(x - city.x()) - rx), Math.max(0, Math.abs(z - city.z()) - rz));
@@ -57,7 +57,7 @@ final class CityWilds implements Wilds {
                 Zone known = zones.stream().filter(z -> z.city.equals(c)).findFirst().orElse(null);
                 if (known == null) {
                     CityLayout layout = CityWorks.layout(k, c);
-                    known = new Zone(c, layout.reachX(c.level()), layout.reachZ(c.level()));
+                    known = new Zone(c, layout.reachX(c.level()), layout.reachZ(c.level()), k.natural());
                 }
                 now.add(known);
             }
@@ -65,9 +65,12 @@ final class CityWilds implements Wilds {
         zones = now;
     }
 
-    private double toCity(Location at) {
+    private double toCity(Location at, boolean anyones) {
         double best = Double.MAX_VALUE;
         for (Zone z : zones) {
+            if (z.natural && !anyones) {
+                continue;
+            }
             best = Math.min(best, z.distance(at.getWorld().getName(), at.getX(), at.getZ()));
         }
         return best;
@@ -87,7 +90,8 @@ final class CityWilds implements Wilds {
         if (where == World.Environment.NETHER) {
             return Scaling.clamp(15 + (int) (Math.hypot(at.getX(), at.getZ()) / blocksPerLevel));
         }
-        int level = Scaling.level(Math.min(toCity(at), toSpawn(at) - SPAWN_PEACE), blocksPerLevel);
+        // Kingdoms that were always there lie everywhere, and don't tame the land around them.
+        int level = Scaling.level(Math.min(toCity(at, false), toSpawn(at) - SPAWN_PEACE), blocksPerLevel);
         return Scaling.clamp(level + (at.getY() < 0 ? 5 : at.getY() < 40 ? 2 : 0));
     }
 
@@ -107,7 +111,7 @@ final class CityWilds implements Wilds {
 
     @Override
     public boolean wilderness(Location at) {
-        if (toCity(at) < LAIR_FROM_CITY || toSpawn(at) < LAIR_FROM_SPAWN) {
+        if (toCity(at, true) < LAIR_FROM_CITY || toSpawn(at) < LAIR_FROM_SPAWN) {
             return false;
         }
         int cx = at.getBlockX() >> 4;

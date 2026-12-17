@@ -77,7 +77,7 @@ public final class KingdomService {
         if (playerKingdom.containsKey(founder)) {
             throw new IllegalStateException("that player already belongs to a kingdom");
         }
-        boolean first = byId.isEmpty();
+        boolean first = byId.values().stream().allMatch(Kingdom::natural);
         Kingdom kingdom = new Kingdom(UUID.randomUUID(), trimmed, founder, clock.instant());
         byId.put(kingdom.id(), kingdom);
         byName.put(key, kingdom.id());

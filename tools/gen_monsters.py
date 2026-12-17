@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_npc_props as props  # noqa: E402
 import gen_npc_skins as skins  # noqa: E402
 import monster_natives as natives  # noqa: E402
+import monster_soldiers as soldiers  # noqa: E402
 from gen_npc_props import ASSETS, ROOT, box  # noqa: E402
 from gen_npc_skins import Character, noise, shade, write_png  # noqa: E402
 
@@ -136,7 +137,7 @@ class BanditKing(Character):
         return shade(self.PLATE, 1.1) if face == "front" and 3 <= y <= 5 else None
 
 
-SKINS = {f"bandit_{t}": Bandit(t) for t in range(3)} | {f"brute_{t}": Brute(t) for t in range(3)} | {"bandit_king": BanditKing()} | natives.SKINS
+SKINS = {f"bandit_{t}": Bandit(t) for t in range(3)} | {f"brute_{t}": Brute(t) for t in range(3)} | {"bandit_king": BanditKing()} | natives.SKINS | soldiers.SKINS
 
 # ---------------------------------------------------------------- models
 

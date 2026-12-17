@@ -35,6 +35,10 @@ public final class Gear {
                     Map.of(Enchantment.PROTECTION, 4, Enchantment.RESPIRATION, 3, Enchantment.UNBREAKING, 3));
             case EMBER_LORD -> named(Material.DIAMOND_AXE, "Cinderfall", "The edge never quite stops glowing.",
                     Map.of(Enchantment.SHARPNESS, 5, Enchantment.FIRE_ASPECT, 2, Enchantment.UNBREAKING, 3));
+            case CAPTAIN -> named(Material.IRON_AXE, "Gatebreaker", "It opened the city from the inside.",
+                    Map.of(Enchantment.SHARPNESS, 4, Enchantment.EFFICIENCY, 4, Enchantment.UNBREAKING, 3));
+            case CROWNED_HEAD -> named(Material.DIAMOND_SWORD, "Oathbreaker", "A whole kingdom once knelt to it.",
+                    Map.of(Enchantment.SHARPNESS, 5, Enchantment.SWEEPING_EDGE, 3, Enchantment.UNBREAKING, 3));
             default -> throw new IllegalArgumentException(boss + " has no treasure");
         };
     }

@@ -14,7 +14,7 @@ final class WarConclusion {
     private WarConclusion() {
     }
 
-    static void conclude(War war, KingdomService kingdoms, ClaimMap claims) {
+    static void conclude(War war, KingdomService kingdoms, ClaimMap claims, CrownLedger ledger) {
         WarOutcome outcome = war.outcome().orElse(WarOutcome.TRUCE);
         if (outcome == WarOutcome.TRUCE) {
             return;
@@ -26,6 +26,19 @@ final class WarConclusion {
             return; // one side disbanded mid-war; nothing left to take
         }
         WarSpoils.Settlement s = WarSpoils.settle(winner, loser, claims);
+        if (winner.natural() || loser.natural()) {
+            Kingdom natural = winner.natural() ? winner : loser;
+            Kingdom players = winner.natural() ? loser : winner;
+            ledger.rest(natural.id(), players.id(), CrownWars.PEACE);
+            if (loser.natural()) {
+                ledger.submit(loser.id(), winner.id());
+            }
+            Bukkit.getServer().sendRichMessage("<gold><b>" + winner.name() + "</b> has defeated <b>" + loser.name() + "</b> ("
+                    + war.scoreOf(winner.id()) + "-" + war.scoreOf(loser.id()) + ")! <yellow>Spoils: " + s.tribute() + "."
+                    + (loser.natural() ? " " + Crowns.ruler(loser) + " kneels, and " + loser.name() + " now pays tribute to "
+                    + winner.name() + ": " + CrownWars.TRIBUTE + " a day." : ""));
+            return;
+        }
         Bukkit.getServer().sendRichMessage("<gold><b>" + winner.name() + "</b> has defeated <b>" + loser.name()
                 + "</b> (" + war.attackerScore() + "-" + war.defenderScore() + ")! <yellow>Tribute: "
                 + s.tribute() + ", land annexed: " + s.annexed().size() + " chunk(s).");

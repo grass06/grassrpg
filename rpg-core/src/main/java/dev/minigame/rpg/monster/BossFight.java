@@ -48,9 +48,10 @@ final class BossFight {
         this.plugin = plugin;
         this.mob = mob;
         this.kind = kind;
-        this.bar = BossBar.bossBar(Component.text(kind.displayName() + " - level " + monsters.level(mob), NamedTextColor.GOLD), 1f,
+        this.bar = BossBar.bossBar(Component.text(monsters.called(mob, kind) + " - level " + monsters.level(mob), NamedTextColor.GOLD), 1f,
                 switch (kind.boss()) {
-                    case KING -> BossBar.Color.RED;
+                    case KING, CAPTAIN -> BossBar.Color.RED;
+                    case CROWN -> BossBar.Color.PURPLE;
                     case ALPHA -> BossBar.Color.WHITE;
                     case GIANT, QUEEN -> BossBar.Color.GREEN;
                     case PHARAOH -> BossBar.Color.YELLOW;
@@ -98,6 +99,8 @@ final class BossFight {
 
     private void callHelp() {
         say(switch (kind.boss()) {
+            case CAPTAIN -> "Guards, to me! Hold the castle!";
+            case CROWN -> "You would take my crown? Knights, show them how we keep it!";
             case KING -> "To me, you dogs! Earn your keep!";
             case ALPHA -> "Greymaw howls, and the hills answer.";
             case GIANT -> "The ground splits. The Colossus grows angrier.";
@@ -107,7 +110,7 @@ final class BossFight {
         });
         Location at = mob.getLocation();
         mob.getWorld().playSound(at, switch (kind.boss()) {
-            case KING -> Sound.EVENT_RAID_HORN;
+            case KING, CAPTAIN, CROWN -> Sound.EVENT_RAID_HORN;
             case ALPHA -> Sound.ENTITY_WOLF_GROWL;
             case GIANT -> Sound.ENTITY_WARDEN_ROAR;
             case QUEEN -> Sound.BLOCK_BELL_RESONATE;
@@ -124,12 +127,15 @@ final class BossFight {
             case QUEEN -> List.of(MonsterKind.ELF_BLADE, MonsterKind.ELF_ARCHER, MonsterKind.ELF_ARCHER);
             case PHARAOH -> List.of(MonsterKind.MUMMY, MonsterKind.MUMMY, MonsterKind.SCORPION);
             case EMBER -> List.of(MonsterKind.EMBER_CULTIST, MonsterKind.CINDER_MAGE, MonsterKind.EMBER_CULTIST);
+            case CAPTAIN -> List.of(MonsterKind.SOLDIER, MonsterKind.LONGBOWMAN);
+            case CROWN -> List.of(MonsterKind.KNIGHT, MonsterKind.KNIGHT, MonsterKind.LONGBOWMAN);
             case GIANT -> List.of();
         };
         for (MonsterKind k : who) {
             double angle = rng.nextDouble() * Math.PI * 2;
             Location spot = Places.standing(at.clone().add(Math.cos(angle) * 4, 0, Math.sin(angle) * 4));
-            helpers.add(monsters.spawn(k, spot == null ? at : spot, Math.max(1, monsters.level(mob) - 4)));
+            helpers.add(monsters.spawn(k, spot == null ? at : spot, Math.max(1, monsters.level(mob) - 4),
+                    monsters.banner(mob).orElse(null), null));
         }
     }
 
@@ -144,10 +150,10 @@ final class BossFight {
 
     private void special(Player target) {
         switch (kind.boss()) {
-            case KING, ALPHA -> {
+            case KING, ALPHA, CAPTAIN -> {
                 // A leap at whoever it's after, landing on a marked spot.
                 Location land = target.getLocation();
-                boolean king = kind.boss() == MonsterKind.Boss.KING;
+                boolean king = kind.boss() != MonsterKind.Boss.ALPHA;
                 mark(land, 2.5);
                 mob.getWorld().playSound(mob.getLocation(), king ? Sound.ENTITY_RAVAGER_ROAR : Sound.ENTITY_WOLF_GROWL, 2f, 0.7f);
                 later(WIND_UP - 14, () -> {
@@ -169,9 +175,10 @@ final class BossFight {
                     blast(mob.getLocation(), 6, 12);
                 });
             }
-            case QUEEN -> {
-                // Thorns come up under everyone who's fighting her.
-                mob.getWorld().playSound(mob.getLocation(), Sound.BLOCK_AZALEA_LEAVES_BREAK, 3f, 0.6f);
+            case QUEEN, CROWN -> {
+                // Thorns come up, or arrows down, on everyone who's in the fight.
+                boolean crown = kind.boss() == MonsterKind.Boss.CROWN;
+                mob.getWorld().playSound(mob.getLocation(), crown ? Sound.ITEM_CROSSBOW_SHOOT : Sound.BLOCK_AZALEA_LEAVES_BREAK, 3f, 0.6f);
                 for (Player p : mob.getWorld().getPlayers()) {
                     if (Monsters.fair(p) && p.getLocation().distanceSquared(mob.getLocation()) < 22 * 22) {
                         Location under = p.getLocation();

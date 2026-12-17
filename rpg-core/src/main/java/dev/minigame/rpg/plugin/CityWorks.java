@@ -18,6 +18,7 @@ import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -44,6 +45,9 @@ public final class CityWorks {
 
     private static final int PAVED_PER_TICK = 40;
     private static final int TICKS_PER_PART = 8;
+    /** The same for kingdoms that were always there, whose cities should stand before anybody sees them. */
+    private static final int PAVED_PER_TICK_NATURAL = 160;
+    private static final int TICKS_PER_PART_NATURAL = 1;
     /** Land claimed outside the city wall, where the avenues run out. */
     private static final int OUTSKIRTS = 16;
 
@@ -60,6 +64,8 @@ public final class CityWorks {
         int wait;
         /** The city grew while its builders were busy; go round once more. */
         boolean again;
+        /** Keeps the city's land loaded while they're at work. */
+        Holding land;
 
         Job(UUID kingdom, String city) {
             this.kingdom = kingdom;
@@ -67,14 +73,24 @@ public final class CityWorks {
         }
     }
 
+    /** The maps of the cities asked about last; they never change. */
+    private static final Map<String, CityLayout> LAYOUTS = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, CityLayout> eldest) {
+            return size() > 96;
+        }
+    };
+
     private final KingdomService kingdoms;
     private final ClaimMap claims;
     private final SpawnZone spawn;
+    private final Plugin plugin;
     private final Map<String, Job> jobs = new LinkedHashMap<>();
     /** Where the unfinished work is noted. */
     private Path file;
 
-    public CityWorks(KingdomService kingdoms, ClaimMap claims, SpawnZone spawn) {
+    public CityWorks(Plugin plugin, KingdomService kingdoms, ClaimMap claims, SpawnZone spawn) {
+        this.plugin = plugin;
         this.spawn = spawn;
         this.kingdoms = kingdoms;
         this.claims = claims;
@@ -91,7 +107,10 @@ public final class CityWorks {
 
     /** The map of a city, which needn't have been founded yet. */
     public static CityLayout layout(Kingdom k, City c, boolean capital) {
-        return KingdomGenerator.layout(seed(k), capital, c.x(), c.z(), c.oldCastle());
+        String key = k.id() + " " + capital + " " + c.x() + " " + c.z() + " " + c.oldCastle() + " " + c.districts();
+        synchronized (LAYOUTS) {
+            return LAYOUTS.computeIfAbsent(key, n -> KingdomGenerator.layout(seed(k), capital, c.x(), c.z(), c.oldCastle(), c.districts()));
+        }
     }
 
     /** The map of one of the kingdom's cities. */
@@ -161,6 +180,27 @@ public final class CityWorks {
         }
     }
 
+    /** The same with everything already worked out, for a city that has just been founded. */
+    void start(Kingdom k, City c, CityBuilder prepared, Holding land) {
+        Job job = new Job(k.id(), c.name());
+        job.land = land;
+        plan(job, prepared);
+        jobs.put(key(k.id(), c.name()), job);
+        remember();
+    }
+
+    private static void plan(Job job, CityBuilder builder) {
+        job.builder = builder;
+        job.streets = new ArrayDeque<>(builder.streets().entrySet());
+        job.parts = new ArrayDeque<>(builder.missing());
+        job.wallChecked = false;
+    }
+
+    /** Loads the land of a city and keeps it loaded. */
+    Holding hold(City c, CityLayout layout, World world) {
+        return new Holding(plugin, world, landOf(c, layout));
+    }
+
     private static String key(UUID kingdom, String city) {
         return kingdom + "/" + city.toLowerCase(Locale.ROOT);
     }
@@ -202,12 +242,17 @@ public final class CityWorks {
     /** Runs every tick. */
     public void tick() {
         boolean done = jobs.values().removeIf(job -> {
+            boolean over;
             try {
-                return step(job);
+                over = step(job);
             } catch (RuntimeException e) {
                 Bukkit.getLogger().log(Level.SEVERE, "Building the city of " + job.city + " failed", e);
-                return true;
+                over = true;
             }
+            if (over && job.land != null) {
+                job.land.release();
+            }
+            return over;
         });
         if (done) {
             remember();
@@ -227,17 +272,21 @@ public final class CityWorks {
         }
         if (job.streets == null) {
             CityLayout layout = layout(k, city);
+            if (job.land == null) {
+                job.land = hold(city, layout, world);
+            }
+            if (!job.land.ready()) {
+                return false;
+            }
             claimFor(k, city, layout);
-            job.builder = builder(k, city, layout, world);
-            job.builder.prepare(city.level());
-            job.streets = new ArrayDeque<>(job.builder.streets().entrySet());
-            job.parts = new ArrayDeque<>(job.builder.missing());
-            job.wallChecked = false;
+            CityBuilder builder = builder(k, city, layout, world);
+            builder.prepare(city.level());
+            plan(job, builder);
             return false;
         }
         CityBuilder builder = job.builder;
         if (!job.streets.isEmpty()) {
-            for (int i = 0; i < PAVED_PER_TICK && !job.streets.isEmpty(); i++) {
+            for (int i = 0; i < (k.natural() ? PAVED_PER_TICK_NATURAL : PAVED_PER_TICK) && !job.streets.isEmpty(); i++) {
                 var spot = job.streets.poll();
                 builder.pave(spot.getKey(), spot.getValue());
             }
@@ -261,7 +310,7 @@ public final class CityWorks {
             }
             k.markBuilt(city.name(), part, outcome.floorY());
             job.built++;
-            job.wait = TICKS_PER_PART;
+            job.wait = k.natural() ? TICKS_PER_PART_NATURAL : TICKS_PER_PART;
             Location at = builder.centre(part, outcome.floorY());
             world.spawnParticle(Particle.CLOUD, at, 60, 4, 2, 4, 0.02);
             world.playSound(at, Sound.BLOCK_WOOD_PLACE, 2f, 0.8f);

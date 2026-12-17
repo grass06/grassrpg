@@ -17,12 +17,17 @@ import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.IOException;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.logging.Level;
 
 /** Makes the world, and tells players where in it they are. */
 public final class GrassWorldPlugin extends JavaPlugin implements Listener {
@@ -38,11 +43,17 @@ public final class GrassWorldPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
+        loadClasses();
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getServicesManager().register(Country.class, new Country() {
             @Override
             public Optional<String> realm(World world, int x, int z) {
                 return world.getGenerator() instanceof RealmGenerator g ? Optional.of(g.realm(world, x, z).name()) : Optional.empty();
+            }
+
+            @Override
+            public Optional<Lay> lay(World world, int x, int z) {
+                return world.getGenerator() instanceof GrassGenerator g ? Optional.of(g.lay(world, x, z)) : Optional.empty();
             }
 
             @Override
@@ -52,6 +63,19 @@ public final class GrassWorldPlugin extends JavaPlugin implements Listener {
             }
         }, this, ServicePriority.Normal);
         getServer().getScheduler().runTaskTimer(this, this::look, 40L, 20L);
+    }
+
+    /** Land is still being made while the server stops, when the jar is closed already and no more classes can be loaded from it. */
+    private void loadClasses() {
+        try (JarFile jar = new JarFile(getFile())) {
+            for (JarEntry e : Collections.list(jar.entries())) {
+                if (e.getName().endsWith(".class")) {
+                    Class.forName(e.getName().substring(0, e.getName().length() - 6).replace('/', '.'), true, getClassLoader());
+                }
+            }
+        } catch (IOException | ClassNotFoundException e) {
+            getLogger().log(Level.WARNING, "Could not load every class", e);
+        }
     }
 
     /** In bukkit.yml: {@code GrassWorld}, {@code GrassWorld:nether} and {@code GrassWorld:end}. */

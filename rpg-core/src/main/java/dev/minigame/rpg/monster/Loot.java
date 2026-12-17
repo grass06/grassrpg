@@ -84,7 +84,11 @@ public final class Loot {
                     new Chance("DIAMOND", 1, 1, 0.08, 10));
             case VOID_KNIGHT -> List.of(new Chance("ENDER_PEARL", 1, 2, 0.5, 1), new Chance("OBSIDIAN", 1, 2, 0.4, 1), new Chance("DIAMOND", 1, 1, 0.1, 10),
                     new Chance("CHORUS_FRUIT", 1, 3, 0.4, 1));
-            case BANDIT_KING, GREYMAW, COLOSSUS, ELF_QUEEN, PHARAOH, EMBER_LORD -> List.of();
+            case SOLDIER, KNIGHT -> List.of(new Chance("BREAD", 1, 2, 0.35, 1), new Chance("IRON_INGOT", 1, 2, 0.3, 1),
+                    new Chance("GOLD_NUGGET", 1, 5, 0.4, 1), new Chance("IRON_SWORD", 1, 1, 0.04, 1), new Chance("SHIELD", 1, 1, 0.04, 1));
+            case LONGBOWMAN -> List.of(new Chance("ARROW", 2, 8, 0.8, 1), new Chance("BREAD", 1, 1, 0.25, 1),
+                    new Chance("GOLD_NUGGET", 1, 4, 0.35, 1), new Chance("BOW", 1, 1, 0.04, 1));
+            case CAPTAIN, CROWNED_HEAD, BANDIT_KING, GREYMAW, COLOSSUS, ELF_QUEEN, PHARAOH, EMBER_LORD -> List.of();
         };
     }
 

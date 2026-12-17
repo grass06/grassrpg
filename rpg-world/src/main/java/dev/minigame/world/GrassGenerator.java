@@ -49,6 +49,11 @@ final class GrassGenerator extends RealmGenerator {
         return land(world).realmAt(x, z);
     }
 
+    Country.Lay lay(WorldInfo world, int x, int z) {
+        Land.Column c = land(world).column(x, z);
+        return new Country.Lay(c.height(), c.wet() || c.height() < Land.WATER, c.lava() || c.crater());
+    }
+
     @Override
     int place(WorldInfo world, int x, int z) {
         return land(world).placeAt(x, z);

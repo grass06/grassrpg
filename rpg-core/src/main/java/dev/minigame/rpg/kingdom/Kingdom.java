@@ -47,6 +47,16 @@ public final class Kingdom {
         return id;
     }
 
+    /** True for a kingdom that was always there rather than founded by a player. */
+    public boolean natural() {
+        return isNatural(id);
+    }
+
+    /** Players' kingdoms have random ids; those of the others are worked out from where they lie. */
+    public static boolean isNatural(UUID id) {
+        return id.version() == 3;
+    }
+
     public String name() {
         return name;
     }

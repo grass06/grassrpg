@@ -27,7 +27,7 @@ public final class Site {
             Material.POINTED_DRIPSTONE, Material.MAGMA_BLOCK, Material.SOUL_SAND, Material.SOUL_SOIL,
             Material.CRIMSON_NYLIUM, Material.WARPED_NYLIUM, Material.END_STONE, Material.OBSIDIAN);
 
-    private static final Set<Material> TREE = EnumSet.of(Material.CACTUS, Material.BAMBOO, Material.MANGROVE_ROOTS,
+    private static final Set<Material> TREE = EnumSet.of(Material.CACTUS, Material.COCOA, Material.BAMBOO, Material.MANGROVE_ROOTS,
             Material.BROWN_MUSHROOM_BLOCK, Material.RED_MUSHROOM_BLOCK, Material.MUSHROOM_STEM, Material.AZALEA,
             Material.FLOWERING_AZALEA, Material.MOSS_CARPET, Material.PALE_MOSS_CARPET, Material.LILY_PAD, Material.BEE_NEST, Material.PUMPKIN, Material.MELON);
 
@@ -90,6 +90,11 @@ public final class Site {
 
     /** What's known of a material alone; the rest depends on the block. */
     private static final Map<Material, Kind> KNOWN = new EnumMap<>(Material.class);
+
+    /** What a block is to somebody who wants to build there. */
+    public static Kind kindOf(Block block) {
+        return kind(block);
+    }
 
     static Kind kind(Block block) {
         Kind known = KNOWN.get(block.getType());

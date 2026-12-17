@@ -58,10 +58,12 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     private final ProfileService profiles;
     private final CityWorks works;
     private final SpawnZone spawn;
+    private final CrownLedger ledger;
 
-    public KingdomCommand(KingdomService kingdoms, WarService wars, ClaimMap claims, TitleService titles,
+    KingdomCommand(KingdomService kingdoms, WarService wars, ClaimMap claims, TitleService titles,
                           ProfileService profiles, CityWorks works,
-                          SiteFinder finder, SpawnZone spawn) {
+                          SiteFinder finder, SpawnZone spawn, CrownLedger ledger) {
+        this.ledger = ledger;
         this.spawn = spawn;
         this.finder = finder;
         this.kingdoms = kingdoms;
@@ -145,6 +147,10 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         }
         Kingdom k = target.get();
         player.sendRichMessage("<gold>Kingdom of <white>" + k.name());
+        if (k.natural()) {
+            describeNatural(player, k);
+            return;
+        }
         String founderName = nameOf(k.founder());
         player.sendRichMessage("<gray>Founder: <white>" + founderName
                 + (titles.has(k.founder(), Titles.FIRST_KING.id()) ? " <yellow>[First King]" : ""));
@@ -155,10 +161,41 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         k.capital().ifPresent(c -> player.sendRichMessage("<gray>Capital: <white>level " + c.level() + "</white> at "
                 + describe(c) + c.nextCost().map(m -> ", next level costs <yellow>" + m + "</yellow>").orElse(", fully grown")
                 + ". Cities: <white>" + k.cities().size() + " of " + k.cityLimit() + "</white>"));
+        ledger.overlords().forEach((vassal, lord) -> {
+            if (lord.equals(k.id())) {
+                kingdoms.byId(vassal).ifPresent(v -> player.sendRichMessage("<gray>Receives tribute from: <white>" + v.name()));
+            }
+        });
         List<War> active = wars.ongoingWarsOf(k.id());
         if (!active.isEmpty()) {
             player.sendRichMessage("<red>At war: <white>" + active.size() + " ongoing");
         }
+    }
+
+    /** A kingdom that was always there. */
+    private void describeNatural(Player player, Kingdom k) {
+        player.sendRichMessage("<gray>Ruled by <white>" + Crowns.ruler(k) + "</white>, one of the old kingdoms.");
+        Optional<War> war = kingdoms.kingdomOf(player.getUniqueId()).flatMap(mine -> wars.ongoingWarBetween(mine.id(), k.id()));
+        player.sendRichMessage("<gray>Its cities, and the points for taking them in a war:");
+        for (City c : k.cities()) {
+            boolean capital = k.capital().filter(c::equals).isPresent();
+            player.sendRichMessage("<gray> • <white>" + c.name() + "</white>" + (capital ? " <gold>[capital]</gold>" : "") + " at <white>" + c.x()
+                    + ", " + c.z() + "</white>, " + way(player, c) + " <dark_gray>(" + CrownWars.worth(c, capital) + ")"
+                    + (war.filter(w -> ledger.fallen(w.id(), c.name())).isPresent() ? " <red>fallen" : ""));
+        }
+        ledger.overlord(k.id()).flatMap(kingdoms::byId)
+                .ifPresent(lord -> player.sendRichMessage("<gray>Pays tribute to <white>" + lord.name() + "</white>."));
+        if (war.isPresent()) {
+            player.sendRichMessage("<red>You're at war with them. <gray>End it with <white>/war end " + k.name() + "</white>.");
+        } else {
+            player.sendRichMessage("<gray>You can trade with its merchants, or <white>/war declare " + k.name() + "</white>.");
+        }
+    }
+
+    private static String way(Player player, City c) {
+        org.bukkit.World world = org.bukkit.Bukkit.getWorld(c.world());
+        return world != player.getWorld() ? "in another world"
+                : QuestDesk.way(player.getLocation(), new Location(world, c.x(), c.y(), c.z()));
     }
 
     private void claim(Player player) {
@@ -679,14 +716,24 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
     }
 
     private void list(Player player) {
-        if (kingdoms.count() == 0) {
-            player.sendRichMessage("<gray>No kingdoms yet. Be the first — <white>/kingdom found <name></white>.");
-            return;
-        }
-        player.sendRichMessage("<gold>Kingdoms (<white>" + kingdoms.count() + "<gold>):");
-        for (Kingdom k : kingdoms.all()) {
+        List<Kingdom> players = kingdoms.all().stream().filter(k -> !k.natural()).toList();
+        player.sendRichMessage(players.isEmpty() ? "<gray>No player has founded a kingdom yet. Be the first — <white>/kingdom found <name></white>."
+                : "<gold>Players' kingdoms (<white>" + players.size() + "<gold>):");
+        for (Kingdom k : players) {
             player.sendRichMessage("<gray> • <white>" + k.name() + " <dark_gray>— " + k.memberCount()
                     + " members, " + claims.count(k.id()) + " chunks");
+        }
+        List<Kingdom> old = kingdoms.all().stream().filter(k -> k.natural() && k.capital().isPresent()
+                        && k.capital().get().world().equals(player.getWorld().getName()))
+                .sorted(java.util.Comparator.comparingDouble(k -> Math.hypot(k.capital().get().x() - player.getX(), k.capital().get().z() - player.getZ())))
+                .limit(8).toList();
+        if (!old.isEmpty()) {
+            player.sendRichMessage("<gold>The old kingdoms nearest to you:");
+        }
+        for (Kingdom k : old) {
+            player.sendRichMessage("<gray> • <click:run_command:'/kingdom info " + k.name() + "'><white><u>" + k.name() + "</u></white></click>, ruled by "
+                    + Crowns.ruler(k) + " <dark_gray>— " + k.cities().size() + " cities, capital " + way(player, k.capital().get())
+                    + ledger.overlord(k.id()).flatMap(kingdoms::byId).map(l -> ", pays tribute to " + l.name()).orElse(""));
         }
     }
 
@@ -722,6 +769,10 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         if (other == null) {
             return;
         }
+        if (other.natural()) {
+            invade(player, mine, other);
+            return;
+        }
         try {
             wars.declare(mine.id(), other.id());
             tellMembers(mine, "<red>" + mine.name() + " has declared war on <white>" + other.name()
@@ -731,6 +782,32 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         } catch (IllegalArgumentException | IllegalStateException e) {
             player.sendRichMessage("<red>" + e.getMessage());
         }
+    }
+
+    /** The kingdoms that were always there don't refuse a war; it begins at once. */
+    private void invade(Player player, Kingdom mine, Kingdom other) {
+        if (ledger.overlord(other.id()).filter(mine.id()::equals).isPresent()) {
+            player.sendRichMessage("<red>" + other.name() + " already pays you tribute.");
+            return;
+        }
+        long rest = ledger.resting(other.id(), mine.id());
+        if (rest > 0) {
+            long minutes = rest / 60_000 + 1;
+            player.sendRichMessage("<red>There's peace between you for another " + (minutes >= 120 ? minutes / 60 + " hours." : minutes + " minutes."));
+            return;
+        }
+        try {
+            War w = wars.declare(mine.id(), other.id());
+            wars.accept(w.id(), other.id());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            player.sendRichMessage("<red>" + e.getMessage());
+            return;
+        }
+        org.bukkit.Bukkit.getServer().sendRichMessage("<red><b>" + mine.name() + "</b> has gone to war with the kingdom of <b>" + other.name() + "</b>!");
+        tellMembers(mine, "<gray>To take a city, beat its garrison and then its captain. The first to <white>" + WarService.SCORE_TO_WIN
+                + "</white> points wins, and whoever takes the capital wins at once. Their soldiers score for each of you they kill, and their"
+                + " raiders will come looking for you. Where their cities are: <white>/kingdom info " + other.name()
+                + "</white>. To make peace: <white>/war end " + other.name() + "</white>.");
     }
 
     private void warAccept(Player player, String[] args) {
@@ -772,6 +849,10 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             player.sendRichMessage("<gray>You aren't at war with them.");
             return;
         }
+        if (other.natural()) {
+            wars.offerTruce(war.get().id(), other.id()); // they never wanted it
+            ledger.rest(other.id(), mine.id(), CrownWars.TRUCE);
+        }
         if (!wars.offerTruce(war.get().id(), mine.id())) {
             tellMembers(mine, "<yellow>You offered <white>" + other.name()
                     + "</white> a truce. The war goes on until they agree.");
@@ -800,7 +881,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             return;
         }
         wars.surrender(war.get().id(), mine.id());
-        WarConclusion.conclude(war.get(), kingdoms, claims);
+        WarConclusion.conclude(war.get(), kingdoms, claims, ledger);
     }
 
     private void warList(Player player) {

@@ -1,6 +1,7 @@
 package dev.minigame.rpg.monster;
 
 import dev.minigame.rpg.monster.LairMap.LairKind;
+import dev.minigame.rpg.crown.Lay;
 import org.bukkit.World;
 
 import java.util.List;
@@ -26,6 +27,11 @@ public interface Regions {
 
     /** True if anything at all stands within {@code range} blocks, lived in or not. */
     boolean built(World world, int x, int z, int range);
+
+    /** The lie of the land in a world of ours, or null in any other. */
+    default Lay lay(World world) {
+        return null;
+    }
 
     Regions NONE = new Regions() {
         @Override

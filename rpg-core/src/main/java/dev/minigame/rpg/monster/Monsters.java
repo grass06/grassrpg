@@ -73,6 +73,8 @@ public final class Monsters {
     private final NamespacedKey kindKey;
     private final NamespacedKey bodyKey;
     private final NamespacedKey bredKey;
+    private final NamespacedKey bannerKey;
+    private final NamespacedKey calledKey;
     private final Map<UUID, Creature> creatures = new HashMap<>();
     /** Plain monsters whose level is showing. */
     private Set<LivingEntity> labelled = new HashSet<>();
@@ -84,6 +86,8 @@ public final class Monsters {
         kindKey = new NamespacedKey(plugin, "kind");
         bodyKey = new NamespacedKey(plugin, "body_of");
         bredKey = new NamespacedKey(plugin, "from_spawner");
+        bannerKey = new NamespacedKey(plugin, "banner");
+        calledKey = new NamespacedKey(plugin, "called");
     }
 
     /** True for everything that counts as a monster, the plugin's own included. */
@@ -98,6 +102,16 @@ public final class Monsters {
 
     public Optional<MonsterKind> kind(Entity e) {
         return Optional.ofNullable(e.getPersistentDataContainer().get(kindKey, PersistentDataType.STRING)).flatMap(MonsterKind::byId);
+    }
+
+    /** The kingdom it fights for, if it's a soldier. */
+    public Optional<UUID> banner(Entity e) {
+        return Optional.ofNullable(e.getPersistentDataContainer().get(bannerKey, PersistentDataType.STRING)).map(UUID::fromString);
+    }
+
+    /** What one of the plugin's own is called: by name if it has one. */
+    public String called(Entity e, MonsterKind kind) {
+        return e.getPersistentDataContainer().getOrDefault(calledKey, PersistentDataType.STRING, kind.displayName());
     }
 
     public int level(Entity e) {
@@ -165,6 +179,14 @@ public final class Monsters {
 
     /** Brings one of the plugin's own monsters into the world. It isn't saved: it's gone when its chunk unloads. */
     public Mob spawn(MonsterKind kind, Location at, int level) {
+        return spawn(kind, at, level, null, null);
+    }
+
+    /**
+     * @param banner the kingdom it fights for, or null
+     * @param called what it's called, or null to go by its kind
+     */
+    public Mob spawn(MonsterKind kind, Location at, int level, UUID banner, String called) {
         int lvl = Scaling.clamp(level);
         Class<? extends Mob> mind = switch (kind.mind()) {
             case ZOMBIE -> Zombie.class;
@@ -175,6 +197,12 @@ public final class Monsters {
         Mob mob = at.getWorld().spawn(at, mind, false, m -> {
             m.getPersistentDataContainer().set(kindKey, PersistentDataType.STRING, kind.id());
             m.getPersistentDataContainer().set(levelKey, PersistentDataType.INTEGER, lvl);
+            if (banner != null) {
+                m.getPersistentDataContainer().set(bannerKey, PersistentDataType.STRING, banner.toString());
+            }
+            if (called != null) {
+                m.getPersistentDataContainer().set(calledKey, PersistentDataType.STRING, called);
+            }
             m.addScoreboardTag(TAG);
             m.setPersistent(false);
             m.setCanPickupItems(false);
@@ -246,7 +274,7 @@ public final class Monsters {
     /** What hangs above a monster's head. */
     Component text(LivingEntity e) {
         var max = e.getAttribute(Attribute.MAX_HEALTH);
-        Component name = kind(e).map(k -> (Component) Component.text(k.displayName(), k.isBoss() ? NamedTextColor.GOLD : NamedTextColor.WHITE))
+        Component name = kind(e).map(k -> (Component) Component.text(called(e, k), k.isBoss() ? NamedTextColor.GOLD : NamedTextColor.WHITE))
                 .orElseGet(() -> Component.translatable(e.getType().translationKey(), NamedTextColor.WHITE));
         return Component.text("Lv " + level(e) + " ", NamedTextColor.YELLOW).append(name)
                 .append(Component.text(" " + (int) Math.ceil(e.getHealth()) + "/" + (int) Math.ceil(max == null ? e.getHealth() : max.getValue()), NamedTextColor.RED));
@@ -256,7 +284,7 @@ public final class Monsters {
     Component name(LivingEntity e) {
         MonsterKind kind = kind(e).orElse(null);
         if (kind != null && kind.isBoss()) {
-            return Component.text(kind.displayName());
+            return Component.text(called(e, kind));
         }
         boolean own = kind == null && e.customName() != null && !labelled.contains(e);
         Component name = kind != null ? Component.text(kind.displayName())

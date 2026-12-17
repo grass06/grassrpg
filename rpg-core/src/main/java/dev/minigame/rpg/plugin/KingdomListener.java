@@ -75,8 +75,10 @@ final class KingdomListener implements Listener {
     private final WarService wars;
     private final SpawnZone spawn;
     private final GuildService guilds;
+    private final CrownLedger ledger;
 
-    KingdomListener(KingdomService kingdoms, ClaimMap claims, WarService wars, SpawnZone spawn, GuildService guilds) {
+    KingdomListener(KingdomService kingdoms, ClaimMap claims, WarService wars, SpawnZone spawn, GuildService guilds, CrownLedger ledger) {
+        this.ledger = ledger;
         this.spawn = spawn;
         this.guilds = guilds;
         this.kingdoms = kingdoms;
@@ -383,7 +385,7 @@ final class KingdomListener implements Listener {
             notifyMembers(killerKingdom.get(), line);
             notifyMembers(victimKingdom.get(), line);
             if (r.decided()) {
-                WarConclusion.conclude(r.war(), kingdoms, claims);
+                WarConclusion.conclude(r.war(), kingdoms, claims, ledger);
             }
         });
     }

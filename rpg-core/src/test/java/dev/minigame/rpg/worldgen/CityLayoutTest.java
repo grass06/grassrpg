@@ -25,6 +25,9 @@ class CityLayoutTest {
         for (long seed = 0; seed < 60; seed++) {
             all.add(KingdomGenerator.layout(seed, seed % 2 == 0, (int) seed * 100, 7, 0));
             all.add(KingdomGenerator.layout(seed, seed % 2 == 0, (int) seed * 100, 7, 1 + (int) seed % 5));
+            if (seed % 10 < 4) {
+                all.add(KingdomGenerator.layout(seed, seed % 2 == 0, (int) seed * 100, 7, 0, 2 + (int) seed % 3));
+            }
         }
         return all;
     }
@@ -97,6 +100,16 @@ class CityLayoutTest {
                 assertTrue(Math.abs(c.x()) < city.reachX(max) && Math.abs(c.z()) < city.reachZ(max));
             }
         }
+    }
+
+    @Test
+    void everyDistrictMakesTheCityBigger() {
+        CityLayout small = KingdomGenerator.layout(4, true, 0, 0, 0);
+        CityLayout great = KingdomGenerator.layout(4, true, 0, 0, 0, 4);
+        assertEquals(small.reachX(5) + 3 * 13, great.reachX(5));
+        assertEquals(small.reachX(2), great.reachX(2));
+        assertTrue(great.plots().size() > 3 * small.plots().size(), great.plots().size() + " plots");
+        assertEquals(small.plots(), KingdomGenerator.layout(4, true, 0, 0, 0, 1).plots());
     }
 
     @Test

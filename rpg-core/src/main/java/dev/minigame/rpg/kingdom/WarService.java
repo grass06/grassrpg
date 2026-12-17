@@ -43,14 +43,20 @@ public final class WarService {
         if (war.isEmpty()) {
             return Optional.empty();
         }
-        War w = war.get();
-        int points = founderKilled ? FOUNDER_KILL_POINTS : KILL_POINTS;
+        return Optional.of(score(war.get(), killerKingdom, founderKilled ? FOUNDER_KILL_POINTS : KILL_POINTS));
+    }
+
+    /** {@code points} for one side of a war that's being fought, which may decide it. */
+    public synchronized KillResult score(War w, UUID killerKingdom, int points) {
+        if (w.state() != WarState.ACTIVE) {
+            throw new IllegalStateException("nobody is fighting this war");
+        }
         w.addScore(killerKingdom, points);
         boolean decided = w.scoreOf(killerKingdom) >= SCORE_TO_WIN;
         if (decided) {
             w.end(w.attacker().equals(killerKingdom) ? WarOutcome.ATTACKER_VICTORY : WarOutcome.DEFENDER_VICTORY);
         }
-        return Optional.of(new KillResult(w, killerKingdom, points, decided));
+        return new KillResult(w, killerKingdom, points, decided);
     }
 
     /** {@code loser} yields: the war ends as a victory for the other side. */

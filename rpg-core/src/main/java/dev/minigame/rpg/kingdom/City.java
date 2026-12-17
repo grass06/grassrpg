@@ -14,10 +14,11 @@ import java.util.stream.Collectors;
  * first city is the capital; see {@link Kingdom} for how the others depend on it.
  *
  * @param oldCastle size (1-5) of a castle from before cities had streets and houses, 0 for any other
+ * @param districts how many rings of buildings lie outside the inner one; 1 for what players build
  * @param built     the parts of the city that stand, by their number in its layout, with the height
  *                  of their floor. A part is only ever built once, even if players tear it down
  */
-public record City(String name, String world, int x, int y, int z, int level, int oldCastle, Map<Integer, Integer> built) {
+public record City(String name, String world, int x, int y, int z, int level, int oldCastle, int districts, Map<Integer, Integer> built) {
 
     /** Price of reaching level 2, 3, ... */
     private static final Money[] COSTS = {
@@ -40,6 +41,10 @@ public record City(String name, String world, int x, int y, int z, int level, in
         built = Map.copyOf(built);
     }
 
+    public City(String name, String world, int x, int y, int z, int level, int oldCastle, Map<Integer, Integer> built) {
+        this(name, world, x, y, z, level, oldCastle, 1, built);
+    }
+
     public static City founded(String name, String world, int x, int y, int z) {
         return new City(name, world, x, y, z, 1, 0, Map.of());
     }
@@ -53,13 +58,14 @@ public record City(String name, String world, int x, int y, int z, int level, in
         if (level >= MAX_LEVEL) {
             throw new IllegalStateException(name + " is already fully grown");
         }
-        return new City(name, world, x, y, z, level + 1, oldCastle, built);
+        return new City(name, world, x, y, z, level + 1, oldCastle, districts, built);
     }
 
     /** {@link #oldCastle} and {@link #built} as text for storage, e.g. {@code 0;3:64,4:65}. */
     public String layoutText() {
         return oldCastle + ";" + built.entrySet().stream().sorted(Map.Entry.comparingByKey())
-                .map(e -> e.getKey() + ":" + e.getValue()).collect(Collectors.joining(","));
+                .map(e -> e.getKey() + ":" + e.getValue()).collect(Collectors.joining(","))
+                + (districts > 1 ? ";" + districts : "");
     }
 
     /**
@@ -71,22 +77,23 @@ public record City(String name, String world, int x, int y, int z, int level, in
         if (layoutText == null) {
             return new City(name, world, x, y, z, at, at, Map.of());
         }
-        String[] halves = layoutText.split(";", 2);
+        String[] halves = layoutText.split(";");
         Map<Integer, Integer> built = new HashMap<>();
-        for (String part : halves[1].split(",")) {
+        for (String part : halves.length < 2 ? new String[0] : halves[1].split(",")) {
             if (!part.isEmpty()) {
                 String[] idAndY = part.split(":");
                 built.put(Integer.parseInt(idAndY[0]), Integer.parseInt(idAndY[1]));
             }
         }
-        return new City(name, world, x, y, z, at, Integer.parseInt(halves[0]), built);
+        return new City(name, world, x, y, z, at, Integer.parseInt(halves[0]),
+                halves.length > 2 ? Integer.parseInt(halves[2]) : 1, built);
     }
 
     /** This city with one more part standing. */
     public City with(int part, int floorY) {
         Map<Integer, Integer> more = new HashMap<>(built);
         more.put(part, floorY);
-        return new City(name, world, x, y, z, level, oldCastle, more);
+        return new City(name, world, x, y, z, level, oldCastle, districts, more);
     }
 
     /** True if a city centred on this spot would crowd this one. */

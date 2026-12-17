@@ -32,6 +32,8 @@ class NativesTest {
     @Test
     void everyMonsterLivesSomewhere() {
         Set<MonsterKind> met = EnumSet.of(MonsterKind.BANDIT, MonsterKind.BANDIT_ARCHER, MonsterKind.BRUTE, MonsterKind.DIRE_WOLF);
+        met.addAll(EnumSet.range(MonsterKind.SOLDIER, MonsterKind.KNIGHT)); // in the cities of other kingdoms
+        met.addAll(EnumSet.range(MonsterKind.CAPTAIN, MonsterKind.CROWNED_HEAD));
         for (Realm r : Realm.values()) {
             met.addAll(Natives.of(r.name()));
         }

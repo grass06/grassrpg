@@ -185,7 +185,7 @@ final class CombatListener implements Listener {
             Component progress = quests.progress(p, Quest.Type.HUNT, MonsterListener.prey(monsters, mob));
             kind.filter(MonsterKind::isBoss).ifPresent(k -> {
                 quests.progress(p, Quest.Type.BOSS, k.id());
-                p.sendRichMessage("<gold>You helped slay <white>" + k.displayName() + "<gold>: <yellow>" + Money.ofCopper(coins)
+                p.sendRichMessage("<gold>You helped slay <white>" + monsters.called(mob, k) + "<gold>: <yellow>" + Money.ofCopper(coins)
                         + "<gold> and <aqua>" + xp + " " + skill + " xp<gold>.");
                 // Everyone who fought may find the treasure, so nobody has to race for it.
                 if (Math.random() < 0.3) {

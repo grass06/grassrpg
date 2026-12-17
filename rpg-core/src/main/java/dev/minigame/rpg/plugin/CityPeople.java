@@ -7,6 +7,7 @@ import dev.minigame.rpg.life.CityRoster;
 import dev.minigame.rpg.life.CityRoster.Person;
 import dev.minigame.rpg.life.CityRoster.Place;
 import dev.minigame.rpg.life.Point;
+import dev.minigame.rpg.life.Routines;
 import dev.minigame.rpg.monster.Monsters;
 import dev.minigame.rpg.npc.NpcManager;
 import dev.minigame.rpg.worldgen.CityLayout;
@@ -46,6 +47,11 @@ final class CityPeople {
     /** Guards go after monsters this far from the castle. */
     private static final int GUARDED = 56;
 
+    /** In a great city, only those this near to a player are about, and no more than so many. */
+    private static final int GREAT_APPEAR = 56;
+    private static final int GREAT_VANISH = 84;
+    private static final int GREAT_CROWD = 48;
+
     /** A city with players nearby. */
     private static final class Town {
         City city;
@@ -57,9 +63,13 @@ final class CityPeople {
     private final KingdomService kingdoms;
     private final NpcManager npcs;
     private final Monsters monsters;
+    private final CityWorks works;
+    private final CrownWars sieges;
     private final Map<String, Town> towns = new HashMap<>();
 
-    CityPeople(KingdomService kingdoms, NpcManager npcs, Monsters monsters) {
+    CityPeople(KingdomService kingdoms, NpcManager npcs, Monsters monsters, CityWorks works, CrownWars sieges) {
+        this.works = works;
+        this.sieges = sieges;
         this.monsters = monsters;
         this.kingdoms = kingdoms;
         this.npcs = npcs;
@@ -72,7 +82,9 @@ final class CityPeople {
                 String key = k.id() + "/" + c.name();
                 World world = Bukkit.getWorld(c.world());
                 Town town = towns.get(key);
-                if (c.built().isEmpty() || world == null || !visited(world, c, town == null ? APPEAR : VANISH)) {
+                int great = (c.districts() - 1) * 13;
+                if (c.built().isEmpty() || world == null || !visited(world, c, great + (town == null ? APPEAR : VANISH))
+                        || k.natural() && (works.busy(k, c) || sieges.besieged(k, c))) {
                     continue;
                 }
                 if (town == null) {
@@ -81,7 +93,7 @@ final class CityPeople {
                 seen.put(key, town);
                 refresh(k, c, town);
                 populate(world, c, town);
-                defend(world, c, town);
+                defend(world, k, c, town);
             }
         }
         towns.forEach((key, town) -> {
@@ -119,7 +131,8 @@ final class CityPeople {
         Iterator<Entity> standing = town.bodies.values().iterator();
         while (standing.hasNext()) {
             Entity body = standing.next();
-            if (!body.isValid()) { // its chunk unloaded, or someone removed it
+            if (!body.isValid() || c.districts() > 1
+                    && !near(world, body.getLocation().getX(), body.getLocation().getZ(), GREAT_VANISH)) { // its chunk unloaded, or someone removed it
                 npcs.remove(body);
                 standing.remove();
             }
@@ -129,6 +142,12 @@ final class CityPeople {
             if (town.bodies.containsKey(p.id())) {
                 npcs.reassign(p.id(), p.role(), point(world, c, p.work()), point(world, c, p.gather()));
                 continue;
+            }
+            if (c.districts() > 1) {
+                Cell at = whereabouts(world, p).cell();
+                if (town.bodies.size() >= GREAT_CROWD || !near(world, c.x() + at.x(), c.z() + at.z(), GREAT_APPEAR)) {
+                    continue;
+                }
             }
             if (added >= PER_RUN || !loaded(world, c, p.home()) || !loaded(world, c, p.work()) || !loaded(world, c, p.gather())) {
                 continue;
@@ -142,8 +161,26 @@ final class CityPeople {
         }
     }
 
+    private static boolean near(World world, double x, double z, int range) {
+        for (Player p : world.getPlayers()) {
+            if (Math.abs(p.getX() - x) <= range && Math.abs(p.getZ() - z) <= range) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Where somebody's day has them right now. */
+    private static Place whereabouts(World world, Person p) {
+        if (p.stays()) {
+            return p.work();
+        }
+        String place = Routines.villager("home", "work").activityAt(Routines.hourFromDaytimeTicks(world.getTime())).place();
+        return place.equals("home") ? p.home() : place.equals("work") ? p.work() : p.gather();
+    }
+
     /** Sends the guards after any monster that has got in, each after the one nearest to them. */
-    private void defend(World world, City c, Town town) {
+    private void defend(World world, Kingdom k, City c, Town town) {
         List<Entity> guards = new ArrayList<>();
         Map<Entity, UUID> who = new HashMap<>();
         for (Person p : town.people) {
@@ -156,8 +193,10 @@ final class CityPeople {
         if (guards.isEmpty()) {
             return;
         }
+        int reach = GUARDED + (c.districts() - 1) * 13;
         List<LivingEntity> intruders = new ArrayList<>();
-        for (Entity e : world.getNearbyEntities(new Location(world, c.x(), c.y() + 8, c.z()), GUARDED, 24, GUARDED, monsters::isMonster)) {
+        for (Entity e : world.getNearbyEntities(new Location(world, c.x(), c.y() + 8, c.z()), reach, 24, reach,
+                m -> monsters.isMonster(m) && monsters.banner(m).filter(k.id()::equals).isEmpty())) {
             if (e instanceof LivingEntity m && !m.isDead() && !(m instanceof Flying) && above(m, c)) {
                 intruders.add(m);
             }

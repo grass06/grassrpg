@@ -14,7 +14,8 @@ import java.util.Map;
  * the middle, so the plan knows nothing about the terrain; whoever builds it follows the ground.
  *
  * <p>Around the castle run two districts, each a street with buildings along it, crossed by four
- * avenues. The land nearest the castle gate fills up first. At the last level a wall encloses it all.
+ * avenues; the great cities of kingdoms that were always there have more. The land nearest the castle
+ * gate fills up first. At the last level a wall encloses it all.
  */
 public final class CityLayout {
 
@@ -73,6 +74,8 @@ public final class CityLayout {
     private final int castleZ;
     private final GateSide gate;
     private final long seed;
+    /** Districts around the inner one. */
+    private final int outer;
     private final List<Plot> plots;
     private final Map<Cell, Integer> streets = new LinkedHashMap<>();
 
@@ -82,6 +85,15 @@ public final class CityLayout {
      * @param gate    the side the castle gate is on
      */
     public CityLayout(int castleX, int castleZ, GateSide gate, long seed) {
+        this(castleX, castleZ, gate, seed, 1);
+    }
+
+    /** @param outer how many districts lie around the inner one, at least one */
+    public CityLayout(int castleX, int castleZ, GateSide gate, long seed, int outer) {
+        if (outer < 1) {
+            throw new IllegalArgumentException("outer districts: " + outer);
+        }
+        this.outer = outer;
         this.castleX = castleX;
         this.castleZ = castleZ;
         this.gate = gate;
@@ -93,9 +105,10 @@ public final class CityLayout {
     private List<Plot> layPlots() {
         List<Plot> all = new ArrayList<>();
         int inner = STREET + 2;                                   // from the castle to the first buildings
-        int outer = inner + Buildings.DEPTH + STREET;             // and to the second row
         addDistrict(all, inner, INNER, 1);
-        addDistrict(all, outer, OUTER, 3);
+        for (int i = 1; i <= outer; i++) {
+            addDistrict(all, inner + i * (Buildings.DEPTH + STREET), OUTER, 3);
+        }
         return List.copyOf(all);
     }
 
@@ -153,10 +166,13 @@ public final class CityLayout {
     }
 
     private void layStreets() {
-        int second = 2 + STREET + Buildings.DEPTH;          // the outer street starts here
-        int town = second + STREET + Buildings.DEPTH - 1;   // the last row of buildings ends here
-        ring(2, 2 + STREET + Buildings.DEPTH - 1, 1);
-        ring(second, town, 3);
+        int deep = STREET + Buildings.DEPTH;
+        int second = 2 + deep;                    // the first outer street starts here
+        int town = second + outer * deep - 1;     // the last row of buildings ends here
+        ring(2, 2 + deep - 1, 1);
+        for (int i = 1; i <= outer; i++) {
+            ring(2 + i * deep, 2 + (i + 1) * deep - 1, 3);
+        }
         Cell g = gateFront(0);
         int end = town + 6; // through the city wall and out
         for (int[] d : new int[][] {{0, -1}, {0, 1}, {-1, 0}, {1, 0}}) {
@@ -229,9 +245,9 @@ public final class CityLayout {
         return castleZ + reach(level);
     }
 
-    private static int reach(int level) {
+    private int reach(int level) {
         int inner = 1 + STREET + Buildings.DEPTH;
-        int town = inner + STREET + Buildings.DEPTH;
+        int town = inner + outer * (STREET + Buildings.DEPTH);
         return level < 3 ? inner : level < WALL_LEVEL ? town : town + 6;
     }
 

@@ -51,6 +51,9 @@ class CityTest {
         assertEquals(Map.of(3, 64, 1004, 0), c.built());
         assertEquals(c, City.stored("Avalon", "world", 10, 64, -20, 2, c.layoutText()));
         assertEquals(capital, City.stored("Avalon", "world", 10, 64, -20, 1, capital.layoutText()));
+        City great = new City("Avalon", "world", 10, 64, -20, 5, 0, 4, Map.of());
+        assertEquals(great, City.stored("Avalon", "world", 10, 64, -20, 5, great.layoutText()));
+        assertEquals(great.with(3, 70), City.stored("Avalon", "world", 10, 64, -20, 5, great.with(3, 70).layoutText()));
     }
 
     @Test

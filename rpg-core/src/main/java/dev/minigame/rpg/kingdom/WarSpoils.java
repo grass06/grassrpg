@@ -37,8 +37,10 @@ public final class WarSpoils {
 
         Set<ChunkPos> ours = claims.claimsOf(winner.id());
         List<ChunkPos> candidates = new ArrayList<>();
+        // The cities of kingdoms that were always there stay whole, and so does the land of whoever fought them.
+        boolean borders = !winner.natural() && !loser.natural();
         for (ChunkPos c : claims.claimsOf(loser.id())) {
-            if (distanceTo(c, ours) < Long.MAX_VALUE) {
+            if (borders && distanceTo(c, ours) < Long.MAX_VALUE) {
                 candidates.add(c);
             }
         }

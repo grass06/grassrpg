@@ -74,6 +74,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private dev.minigame.rpg.monster.Monsters monsters;
     private dev.minigame.rpg.monster.Lairs lairs;
     private dev.minigame.rpg.carriage.Carriages carriages;
+    private CrownLedger ledger;
+    private CrownWars crownWars;
+    private Scars scars;
     private QuestDesk quests;
     private boolean lairsLoaded;
     private BukkitTask autosaveTask;
@@ -167,7 +170,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             rpg.setTabCompleter(command);
         }
 
-        getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars, spawnZone, guilds), this);
+        ledger = new CrownLedger(getDataFolder().toPath().resolve("crowns.yml"), getLogger());
+        getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars, spawnZone, guilds, ledger), this);
         for (String name : new String[] {"guild", "gc"}) {
             var cmd = getCommand(name);
             if (cmd != null) {
@@ -175,10 +179,11 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
                 cmd.setTabCompleter(guildCommand);
             }
         }
-        CityWorks cityWorks = new CityWorks(kingdoms, claims, spawnZone);
+        CityWorks cityWorks = new CityWorks(this, kingdoms, claims, spawnZone);
         cityWorks.resume(getDataFolder().toPath().resolve("unfinished-cities.txt"));
+        getServer().getScheduler().runTaskTimer(this, ledger::save, 200L, 200L);
         KingdomCommand kingdomCommand = new KingdomCommand(kingdoms, wars, claims, titles, profiles, cityWorks,
-                new SiteFinder(this, cityWorks, kingdoms), spawnZone);
+                new SiteFinder(this, cityWorks, kingdoms), spawnZone, ledger);
         for (String name : new String[] {"kingdom", "war"}) {
             var cmd = getCommand(name);
             if (cmd != null) {
@@ -196,8 +201,23 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         dummyTask = getServer().getScheduler()
                 .runTaskTimer(this, dummies::tick, dummies.tickPeriod(), dummies.tickPeriod());
         // These end with the plugin, when the server cancels all of its tasks.
+        if (getConfig().getBoolean("kingdoms.natural", true)) {
+            Crowns crowns = new Crowns(this, kingdoms, cityWorks, CountryRegions.find(getServer()), ledger);
+            getServer().getScheduler().runTaskTimer(this, crowns::tick, 60L, Crowns.PERIOD);
+            Roadworks roads = new Roadworks(this, kingdoms, claims, spawnZone, crowns);
+            getServer().getScheduler().runTaskTimer(this, roads::tick, 100L, Roadworks.PERIOD);
+        }
         getServer().getScheduler().runTaskTimer(this, cityWorks::tick, 1L, 1L);
-        CityPeople cityPeople = new CityPeople(kingdoms, npcs, monsters);
+        crownWars = new CrownWars(kingdoms, wars, claims, spawnZone, monsters, cityWorks, ledger);
+        getServer().getPluginManager().registerEvents(crownWars, this);
+        getServer().getScheduler().runTaskTimer(this, crownWars::tick, CrownWars.PERIOD, CrownWars.PERIOD);
+        scars = new Scars(claims, crownWars::fighting, getDataFolder().toPath().resolve("war-damage.txt"), getLogger());
+        getServer().getPluginManager().registerEvents(scars, this);
+        getServer().getScheduler().runTaskTimer(this, scars::mend, Scars.PERIOD, Scars.PERIOD);
+        getServer().getScheduler().runTaskTimer(this, scars::save, 600L, 600L);
+        Arrivals arrivals = new Arrivals(kingdoms, wars, ledger);
+        getServer().getScheduler().runTaskTimer(this, arrivals::tick, Arrivals.PERIOD, Arrivals.PERIOD);
+        CityPeople cityPeople = new CityPeople(kingdoms, npcs, monsters, cityWorks, crownWars);
         getServer().getScheduler().runTaskTimer(this, cityPeople::tick, CityPeople.PERIOD, CityPeople.PERIOD);
         conversationTimeoutTask = getServer().getScheduler()
                 .runTaskTimer(this, conversations::tickTimeouts, 20L, 20L);
@@ -295,6 +315,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         if (carriages != null) {
             carriages.close();
         }
+        if (crownWars != null) {
+            crownWars.close();
+        }
         if (monsters != null) {
             monsters.clear(getServer().getWorlds());
         }
@@ -321,6 +344,12 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         if (dummies != null) {
             dummies.despawnAll(getServer().getWorlds());
+        }
+        if (scars != null) {
+            scars.save();
+        }
+        if (ledger != null) {
+            ledger.save();
         }
         saveState();
         if (repository != null) {

@@ -38,18 +38,25 @@ public enum MonsterKind {
     ROCK_TROLL("Rock Troll", "rock_troll", Mind.GOLEM, 85, 9, 0.21, 0.85, "troll", null, null, 4, null, null),
     VOID_KNIGHT("Void Knight", "void_knight", Mind.ZOMBIE, 36, 6, 0.27, 1.1, "void_knight", "void_helm", "void_blade", 2.4, Sting.DARK, null),
 
+    // Those who fight for the kingdoms that were always there.
+    SOLDIER("Soldier", "soldier", Mind.ZOMBIE, 26, 5, 0.26, 1.0, "soldier", "kettle_helm", "IRON_SWORD", 1.6, null, null),
+    LONGBOWMAN("Longbowman", "soldier", Mind.SKELETON, 20, 4, 0.26, 1.0, "soldier", "hood", "BOW", 1.6, null, null),
+    KNIGHT("Knight", "soldier", Mind.ZOMBIE, 52, 7, 0.24, 1.08, "knight", null, "greataxe", 3, null, null),
+
     BANDIT_KING("Gorrak, the Bandit King", "bandit", Mind.ZOMBIE, 320, 9, 0.26, 1.45, "bandit_king", "horned_helm", "greataxe", 25, null, Boss.KING),
     GREYMAW("Greymaw, Mother of Wolves", "dire_wolf", Mind.WOLF, 280, 8, 0.36, 2.2, "wolf", null, null, 25, null, Boss.ALPHA),
     COLOSSUS("The Moss Colossus", "colossus", Mind.GOLEM, 420, 12, 0.22, 1.35, "colossus", null, null, 30, null, Boss.GIANT),
     ELF_QUEEN("Sylwen, Queen of Elderwood", "elf", Mind.ZOMBIE, 320, 8, 0.3, 1.2, "elf_queen", "antler_crown", "elf_blade", 28, Sting.SLOW, Boss.QUEEN),
     PHARAOH("Ankhotep, the Sunless King", "mummy", Mind.ZOMBIE, 360, 9, 0.23, 1.3, "pharaoh", "nemes", "sun_staff", 28, Sting.WEAK, Boss.PHARAOH),
-    EMBER_LORD("Vharok, Lord of Embers", "ember_cultist", Mind.ZOMBIE, 420, 10, 0.25, 1.5, "ember_lord", "burning_crown", "ember_sword", 32, Sting.FIRE, Boss.EMBER);
+    EMBER_LORD("Vharok, Lord of Embers", "ember_cultist", Mind.ZOMBIE, 420, 10, 0.25, 1.5, "ember_lord", "burning_crown", "ember_sword", 32, Sting.FIRE, Boss.EMBER),
+    CAPTAIN("Captain of the Guard", "soldier", Mind.ZOMBIE, 170, 8, 0.26, 1.15, "captain", null, "DIAMOND_SWORD", 12, null, Boss.CAPTAIN),
+    CROWNED_HEAD("The Crown", "soldier", Mind.ZOMBIE, 400, 10, 0.26, 1.3, "war_king", "crown", "greataxe", 34, null, Boss.CROWN);
 
     /** Whose behaviour a kind borrows. */
     public enum Mind { ZOMBIE, SKELETON, WOLF, GOLEM }
 
     /** How a boss fights, beyond plain blows. */
-    public enum Boss { KING, ALPHA, GIANT, QUEEN, PHARAOH, EMBER }
+    public enum Boss { KING, ALPHA, GIANT, QUEEN, PHARAOH, EMBER, CAPTAIN, CROWN }
 
     /** What some of its blows do besides hurting. */
     public enum Sting { FIRE, SLOW, POISON, WEAK, DARK, TOSS }
