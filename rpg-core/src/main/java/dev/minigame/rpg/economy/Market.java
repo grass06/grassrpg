@@ -16,9 +16,21 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class Market {
 
     public static final double MAX_MULTIPLIER = 4.0;
-    public static final double MIN_MULTIPLIER = 0.1;
-    private static final double UNIT_ELASTICITY = 0.01;   // each unit traded moves the price ~1%
-    private static final double DECAY = 0.05;             // fraction of the gap to base closed per tick
+    /** Next to nothing: any higher floor would pay a farm the same share of every unit, however many it dumps. */
+    public static final double MIN_MULTIPLIER = 0.001;
+    private static final double UNIT_ELASTICITY = 0.01;   // each unit traded moves the price at least 1%
+    /**
+     * Copper worth of a good that moves its price as far as a hundred cheap units do. Dear goods move the
+     * price by their worth, so nine ingots sold as a block count the same as nine ingots, and how much a
+     * good can earn before its price sinks is the same in coin whatever the good.
+     */
+    private static final double DEPTH = 4000;
+    /**
+     * Fraction of the gap to base closed per tick (a minute): half the way back in a bit over an hour.
+     * With {@link #DEPTH} this caps what merchants pay for one good dumped without end at about 30 copper
+     * a minute, so a farm left running earns far less than playing does.
+     */
+    private static final double DECAY = 0.01;
     private static final double SETTLED = 1e-6;           // closer to base than this isn't worth saving
     static final double ROUNDING = 1e-6;          // forgives 49.9999999 for 50
     private static final double INFLATION_BASE = 1_000_000_000.0; // copper minted per ~unit of inflation
@@ -60,7 +72,7 @@ public final class Market {
         requirePositive(quantity);
         Good g = require(id);
         Money total = price(id).times(quantity);
-        g.multiplier = clampMultiplier(g.multiplier * (1.0 + UNIT_ELASTICITY * quantity));
+        g.multiplier = clampMultiplier(g.multiplier * Math.exp(step(g) * quantity));
         return total;
     }
 
@@ -69,7 +81,7 @@ public final class Market {
         requirePositive(quantity);
         Good g = require(id);
         Money total = price(id).times(quantity);
-        g.multiplier = clampMultiplier(g.multiplier * (1.0 - UNIT_ELASTICITY * quantity));
+        g.multiplier = clampMultiplier(g.multiplier * Math.exp(-step(g) * quantity));
         return total;
     }
 
@@ -98,7 +110,7 @@ public final class Market {
             double exact = g.base.copper() * (buying ? Math.max(1.0, m) : m) * inflationIndex;
             long rounded = Math.round(exact);
             total += buying ? Math.max(1, rounded) : Math.min(exact, Math.max(1, rounded));
-            m = clampMultiplier(m * (buying ? 1.0 + UNIT_ELASTICITY : 1.0 - UNIT_ELASTICITY));
+            m = clampMultiplier(m * Math.exp(buying ? step(g) : -step(g)));
         }
         return total;
     }
@@ -171,6 +183,11 @@ public final class Market {
         if (quantity <= 0) {
             throw new IllegalArgumentException("quantity must be positive: " + quantity);
         }
+    }
+
+    /** How far one unit traded moves the price of {@code g}, as a power of e. */
+    private static double step(Good g) {
+        return Math.max(UNIT_ELASTICITY, g.base.copper() / DEPTH);
     }
 
     private static double clampMultiplier(double m) {

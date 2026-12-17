@@ -223,7 +223,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, cityPeople::tick, CityPeople.PERIOD, CityPeople.PERIOD);
         conversationTimeoutTask = getServer().getScheduler()
                 .runTaskTimer(this, conversations::tickTimeouts, 20L, 20L);
-        // Prices drift back toward base once a minute, so a rush on bread fades over ~an hour.
+        // Prices drift back toward base once a minute, so a rush on bread fades over a few hours.
         marketTask = getServer().getScheduler()
                 .runTaskTimer(this, market::decayTick, 20L * 60L, 20L * 60L);
 

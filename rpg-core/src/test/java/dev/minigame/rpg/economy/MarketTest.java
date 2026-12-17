@@ -38,13 +38,13 @@ class MarketTest {
     void whatWasDumpedCanNotBeBoughtBackCheap() {
         Market m = new Market();
         m.register("iron", Money.ofCopper(40));
-        for (int i = 0; i < 500; i++) {
+        for (int i = 0; i < 1000; i++) {
             m.sell("iron", 1); // an iron farm empties itself at a merchant's
         }
         assertEquals(Market.MIN_MULTIPLIER, m.multiplier("iron"), 1e-9);
         assertEquals(40 * 9, TradeService.quoteBuy(m, "iron", 9, new TradeTerms(100, 80)).copper(),
                 "buying still costs the full price, so the ingots can't be crafted into blocks and sold for more");
-        assertEquals(3, TradeService.quoteSell(m, "iron", 1).copper(), "a tenth of the price, less the merchant's cut");
+        assertEquals(1, TradeService.quoteSell(m, "iron", 1).copper(), "next to nothing, though a sale always pays a copper");
     }
 
     @Test
@@ -133,5 +133,38 @@ class MarketTest {
         m.register("dirt", Money.ofCopper(1));
         m.sell("bread", 5);
         assertEquals(java.util.Set.of("bread"), m.snapshot().multipliers().keySet());
+    }
+
+    @Test
+    void aBlockMovesThePriceAsMuchAsTheIngotsInIt() {
+        Market m = new Market();
+        m.register("gold_ingot", Money.ofCopper(400));
+        m.register("gold_block", Money.ofCopper(3600));
+        for (int i = 0; i < 9; i++) {
+            m.sell("gold_ingot", 1);
+        }
+        m.sell("gold_block", 1);
+        assertEquals(m.multiplier("gold_ingot"), m.multiplier("gold_block"), 1e-9, "the block may not escape the sale's weight");
+    }
+
+    @Test
+    void aFarmDumpingWithoutEndEarnsLittle() {
+        Market m = new Market();
+        m.register("iron", Money.ofCopper(40));
+        m.register("gold_block", Money.ofCopper(1215));
+        for (String good : java.util.List.of("iron", "gold_block")) {
+            long earned = 0;
+            for (int minute = 0; minute < 600; minute++) { // ten hours, warm-up included
+                for (int i = 0; i < 20; i++) {
+                    long paid = TradeService.quoteSell(m, good, 1).copper();
+                    m.sell(good, 1);
+                    if (minute >= 540) {
+                        earned += paid;
+                    }
+                }
+                m.decayTick();
+            }
+            assertTrue(earned < 3000, good + " earned " + earned + " copper in its last hour");
+        }
     }
 }
