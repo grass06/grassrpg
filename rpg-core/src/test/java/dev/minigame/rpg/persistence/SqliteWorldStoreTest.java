@@ -38,6 +38,7 @@ class SqliteWorldStoreTest {
         Kingdom avalon = kingdoms.create("Avalon", king);           // first -> First King
         kingdoms.join(avalon.id(), officer, Rank.OFFICER);
         avalon.treasury().deposit(Money.of(0, 5, 0, 0));            // 5 gold
+        avalon.addBoughtLand(7);
         claims.claim(new ChunkPos("world", 1, 2), avalon.id());
         claims.claim(new ChunkPos("world", 1, 3), avalon.id());
 
@@ -80,6 +81,7 @@ class SqliteWorldStoreTest {
         assertEquals(Rank.FOUNDER, loadedAvalon.rankOf(king).orElseThrow());
         assertEquals(Rank.OFFICER, loadedAvalon.rankOf(officer).orElseThrow());
         assertEquals(Money.of(0, 5, 0, 0), loadedAvalon.treasury().balance());
+        assertEquals(7, loadedAvalon.boughtLand());
         assertEquals(avalon.capital(), loadedAvalon.capital());
         assertEquals(avalon.cities(), loadedAvalon.cities(), "same cities in the same order");
         assertTrue(k2.byName("Camelot").orElseThrow().capital().isEmpty());

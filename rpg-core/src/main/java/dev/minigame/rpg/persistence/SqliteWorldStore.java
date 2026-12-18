@@ -77,6 +77,7 @@ public final class SqliteWorldStore implements AutoCloseable {
             ensureColumn(st, "kingdoms", "capital_z", "INTEGER NOT NULL DEFAULT 0");
             ensureColumn(st, "kingdoms", "capital_level", "INTEGER NOT NULL DEFAULT 0");
             ensureColumn(st, "kingdoms", "capital_layout", "TEXT");
+            ensureColumn(st, "kingdoms", "bought_land", "INTEGER NOT NULL DEFAULT 0");
             ensureColumn(st, "towns", "layout", "TEXT");
             ensureColumn(st, "wars", "attacker_score", "INTEGER NOT NULL DEFAULT 0");
             ensureColumn(st, "wars", "defender_score", "INTEGER NOT NULL DEFAULT 0");
@@ -125,8 +126,8 @@ public final class SqliteWorldStore implements AutoCloseable {
     private void saveKingdoms(KingdomService kingdoms) throws SQLException {
         try (PreparedStatement ps = connection.prepareStatement(
                 "INSERT INTO kingdoms (id, name, founder, founded_at, treasury, "
-                        + "capital_world, capital_x, capital_y, capital_z, capital_level, capital_layout) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                        + "capital_world, capital_x, capital_y, capital_z, capital_level, capital_layout, bought_land) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
              PreparedStatement pm = connection.prepareStatement(
                      "INSERT INTO kingdom_members (kingdom_id, player_id, rank) VALUES (?, ?, ?)");
              PreparedStatement pt = connection.prepareStatement(
@@ -144,6 +145,7 @@ public final class SqliteWorldStore implements AutoCloseable {
                 ps.setInt(9, capital == null ? 0 : capital.z());
                 ps.setInt(10, capital == null ? 0 : capital.level());
                 ps.setString(11, capital == null ? null : capital.layoutText());
+                ps.setInt(12, k.boughtLand());
                 ps.executeUpdate();
                 for (City c : k.cities()) {
                     if (c.equals(capital)) {
@@ -259,12 +261,13 @@ public final class SqliteWorldStore implements AutoCloseable {
         }
         try (Statement st = connection.createStatement();
              ResultSet rs = st.executeQuery("SELECT id, name, founder, founded_at, treasury, "
-                     + "capital_world, capital_x, capital_y, capital_z, capital_level, capital_layout FROM kingdoms")) {
+                     + "capital_world, capital_x, capital_y, capital_z, capital_level, capital_layout, bought_land FROM kingdoms")) {
             while (rs.next()) {
                 UUID id = UUID.fromString(rs.getString("id"));
                 Map<UUID, Rank> members = membersByKingdom.getOrDefault(id, new LinkedHashMap<>());
                 Kingdom kingdom = kingdoms.restore(id, rs.getString("name"), UUID.fromString(rs.getString("founder")),
                         Instant.ofEpochMilli(rs.getLong("founded_at")), members, rs.getLong("treasury"));
+                kingdom.addBoughtLand(Math.max(0, rs.getInt("bought_land")));
                 String world = rs.getString("capital_world");
                 if (world != null) {
                     kingdom.foundCapital(City.stored(kingdom.name(), world, rs.getInt("capital_x"), rs.getInt("capital_y"),

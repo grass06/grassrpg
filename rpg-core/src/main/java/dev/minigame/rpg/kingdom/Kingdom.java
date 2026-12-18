@@ -33,6 +33,7 @@ public final class Kingdom {
     private final Purse treasury = new Purse();
     // Autosave reads these off the main thread.
     private volatile City capital;
+    private volatile int boughtLand;
     private final List<City> towns = new CopyOnWriteArrayList<>();
 
     public Kingdom(UUID id, String name, UUID founder, Instant foundedAt) {
@@ -71,6 +72,19 @@ public final class Kingdom {
 
     public Purse treasury() {
         return treasury;
+    }
+
+    /** Chunks of claim limit the kingdom has paid for, on top of what it gets for free. */
+    public int boughtLand() {
+        return boughtLand;
+    }
+
+    /** Adds {@code chunks} to the land paid for (also the load path, from 0). */
+    public void addBoughtLand(int chunks) {
+        if (chunks < 0) {
+            throw new IllegalArgumentException("chunks must not be negative: " + chunks);
+        }
+        boughtLand += chunks;
     }
 
     /** The kingdom's capital, once one has been built. */

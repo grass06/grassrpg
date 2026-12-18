@@ -108,6 +108,9 @@ class ClaimMapTest {
         assertEquals(75, ClaimLimit.of(1, 1));
         assertEquals(265, ClaimLimit.of(10, 5));
         assertEquals(ClaimLimit.of(20, 1), ClaimLimit.of(500, 1));
+        assertEquals(1000, ClaimLimit.price(0, 1), "the first chunk bought costs 10 silver");
+        assertEquals(1000 + 1100 + 1200, ClaimLimit.price(0, 3));
+        assertEquals(ClaimLimit.price(0, 5), ClaimLimit.price(0, 2) + ClaimLimit.price(2, 3), "buying in parts costs the same");
     }
 
     @Test

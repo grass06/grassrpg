@@ -47,7 +47,8 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
 
     private static final String MORE_LAND = "<gray>Every member brings room for <white>" + ClaimLimit.PER_MEMBER
             + "</white> more and every level of the capital for <white>" + ClaimLimit.PER_CAPITAL_LEVEL
-            + "</white>. You can give up land you don't need with <white>/kingdom unclaim</white>.";
+            + "</white>, or the treasury can buy more with <white>/kingdom buyland [chunks]</white>."
+            + " You can give up land you don't need with <white>/kingdom unclaim</white>.";
 
     private final SiteFinder finder;
     private final KingdomService kingdoms;
@@ -99,6 +100,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             case "build" -> build(player, args);
             case "donate", "fund", "deposit" -> donate(player, args);
             case "expand" -> expand(player, args);
+            case "buyland" -> buyLand(player, args);
             case "cities", "towns" -> cities(player);
             case "invite" -> invite(player, args);
             case "join", "accept" -> join(player, args);
@@ -156,7 +158,8 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
                 + (titles.has(k.founder(), Titles.FIRST_KING.id()) ? " <yellow>[First King]" : ""));
         player.sendRichMessage("<gray>Members: <white>" + k.memberCount()
                 + "<gray>  Land: <white>" + claims.count(k.id()) + " chunks</white>. Claimed besides its cities: <white>"
-                + works.outerClaims(k) + " of " + ClaimLimit.of(k));
+                + works.outerClaims(k) + " of " + ClaimLimit.of(k)
+                + (k.boughtLand() > 0 ? " <dark_gray>(" + k.boughtLand() + " bought)" : ""));
         player.sendRichMessage("<gray>Treasury: <yellow>" + k.treasury().balance());
         k.capital().ifPresent(c -> player.sendRichMessage("<gray>Capital: <white>level " + c.level() + "</white> at "
                 + describe(c) + c.nextCost().map(m -> ", next level costs <yellow>" + m + "</yellow>").orElse(", fully grown")
@@ -737,8 +740,52 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
         }
     }
 
+    /**
+     * {@code /kingdom buyland [chunks]}: shows the price, or with a number pays it from the treasury and
+     * raises the claim limit. Only the founder or officers spend treasury money.
+     */
+    private void buyLand(Player player, String[] args) {
+        Kingdom k = managedKingdom(player);
+        if (k == null) {
+            return;
+        }
+        if (args.length < 2) {
+            player.sendRichMessage("<gray>The next chunk of land costs <yellow>" + Money.ofCopper(ClaimLimit.price(k.boughtLand(), 1))
+                    + "</yellow>, ten cost <yellow>" + Money.ofCopper(ClaimLimit.price(k.boughtLand(), 10))
+                    + "</yellow>. Each one costs a little more than the last. Treasury: <yellow>" + k.treasury().balance()
+                    + "</yellow>. Buy with <white>/kingdom buyland <chunks></white>.");
+            return;
+        }
+        int count;
+        try {
+            count = Integer.parseInt(args[1]);
+        } catch (NumberFormatException e) {
+            count = 0;
+        }
+        if (count < 1 || count > ClaimLimit.MAX_AT_ONCE) {
+            player.sendRichMessage("<red>Buy between 1 and " + ClaimLimit.MAX_AT_ONCE + " chunks at a time.");
+            return;
+        }
+        Money cost = Money.ofCopper(ClaimLimit.price(k.boughtLand(), count));
+        if (!k.treasury().canAfford(cost)) {
+            player.sendRichMessage("<red>" + count + " chunks cost <yellow>" + cost + "</yellow> and the treasury has <yellow>"
+                    + k.treasury().balance() + "</yellow>. Put money in with <white>/kingdom donate <amount></white>.");
+            return;
+        }
+        k.treasury().withdraw(cost);
+        k.addBoughtLand(count);
+        String line = "<green>" + player.getName() + " bought room for <white>" + count + "</white> more chunks for <yellow>" + cost
+                + "</yellow>. " + k.name() + " can now claim <white>" + ClaimLimit.of(k) + "</white> besides its cities.";
+        for (UUID member : k.members().keySet()) {
+            Player p = org.bukkit.Bukkit.getPlayer(member);
+            if (p != null) {
+                p.sendRichMessage(line);
+            }
+        }
+    }
+
     private void kingdomHelp(Player player) {
-        player.sendRichMessage("<gold>/kingdom <gray>— <white>found <name><gray>, <white>info [name]<gray>, <white>claim<gray>, <white>unclaim<gray>, <white>build [city]<gray>, <white>donate <amount><gray>, <white>expand [city]<gray>, <white>cities<gray>, <white>list<gray>, <white>invite <player><gray>, <white>join [kingdom]<gray>, <white>members<gray>, <white>kick <player><gray>, <white>promote <player><gray>, <white>demote <player><gray>, <white>leave<gray>, <white>disband");
+        player.sendRichMessage("<gold>/kingdom <gray>— <white>found <name><gray>, <white>info [name]<gray>, <white>claim<gray>, <white>unclaim<gray>, <white>build [city]<gray>, <white>donate <amount><gray>, <white>expand [city]<gray>, <white>buyland [chunks]<gray>, <white>cities<gray>, <white>list<gray>, <white>invite <player><gray>, <white>join [kingdom]<gray>, <white>members<gray>, <white>kick <player><gray>, <white>promote <player><gray>, <white>demote <player><gray>, <white>leave<gray>, <white>disband");
     }
 
     // -------------------------------------------------------------------- /war
@@ -962,7 +1009,7 @@ public final class KingdomCommand implements CommandExecutor, TabCompleter {
             return List.of();
         }
         if (args.length == 1) {
-            return prefix(List.of("found", "info", "claim", "unclaim", "build", "donate", "expand", "cities", "list", "invite", "join",
+            return prefix(List.of("found", "info", "claim", "unclaim", "build", "donate", "expand", "buyland", "cities", "list", "invite", "join",
                     "members", "kick", "promote", "demote", "leave", "disband"), args[0]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("info")) {
