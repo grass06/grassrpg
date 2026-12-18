@@ -224,6 +224,49 @@ public final class MonsterListener implements Listener {
         });
     }
 
+    // ------------------------------------------------------------------ boss trials
+
+    /** A boss's wards break blow by blow, whoever's land they stand on, and nothing else harms them. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onWardHurt(EntityDamageEvent e) {
+        if (!monsters.isWard(e.getEntity())) {
+            return;
+        }
+        e.setCancelled(true);
+        if (e instanceof EntityDamageByEntityEvent by && by.getDamageSource().getCausingEntity() instanceof Player p && Monsters.fair(p)) {
+            monsters.wardStruck(e.getEntity(), p);
+            if (by.getDamager() instanceof AbstractArrow arrow) {
+                arrow.remove();
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onWardTouched(org.bukkit.event.player.PlayerArmorStandManipulateEvent e) {
+        if (monsters.isWard(e.getRightClicked())) {
+            e.setCancelled(true);
+        }
+    }
+
+    /** A boss behind its wards, or between stages, feels nothing; a staggered one feels more. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onBossHurt(EntityDamageEvent e) {
+        if (!(e.getEntity() instanceof Mob mob) || !monsters.isOwn(mob)) {
+            return;
+        }
+        if (monsters.guarded(mob)) {
+            e.setCancelled(true);
+            if (e instanceof EntityDamageByEntityEvent by && by.getDamageSource().getCausingEntity() instanceof Player p) {
+                monsters.shrugged(mob, p);
+            }
+            return;
+        }
+        double frail = monsters.frailty(mob);
+        if (frail != 1) {
+            e.setDamage(e.getDamage() * frail);
+        }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onCombust(EntityCombustEvent e) {
         // Daylight doesn't burn the plugin's own: they only think like the undead.
@@ -240,6 +283,9 @@ public final class MonsterListener implements Listener {
         }
         if (e instanceof EntityDamageByEntityEvent by && monsters.isOwn(by.getDamager())) {
             monsters.struckAt(by.getDamager());
+        }
+        if (e instanceof EntityDamageByEntityEvent by && by.getDamageSource().getCausingEntity() instanceof Player p && monsters.isOwn(e.getEntity())) {
+            monsters.struckBy(e.getEntity(), p);
         }
     }
 

@@ -76,6 +76,8 @@ public final class Monsters {
     private final NamespacedKey bannerKey;
     private final NamespacedKey calledKey;
     private final Map<UUID, Creature> creatures = new HashMap<>();
+    /** The wards bosses hide behind, and whose fight each belongs to. */
+    private final Map<UUID, BossFight> wards = new HashMap<>();
     /** Plain monsters whose level is showing. */
     private Set<LivingEntity> labelled = new HashSet<>();
     private int tick;
@@ -413,6 +415,58 @@ public final class Monsters {
         if (c != null) {
             c.body.attack();
         }
+    }
+
+    private BossFight fight(Entity e) {
+        Creature c = creatures.get(e.getUniqueId());
+        return c == null ? null : c.fight;
+    }
+
+    /** True for a boss that can't be hurt just now. */
+    public boolean guarded(Entity e) {
+        BossFight f = fight(e);
+        return f != null && f.guarded();
+    }
+
+    /** How much harder than usual this monster is hit just now. */
+    public double frailty(Entity e) {
+        BossFight f = fight(e);
+        return f == null ? 1 : f.frailty();
+    }
+
+    /** {@code by} hit a boss that couldn't be hurt. */
+    void shrugged(Entity boss, Player by) {
+        BossFight f = fight(boss);
+        if (f != null) {
+            f.shrugged(by);
+        }
+    }
+
+    /** {@code by} landed a blow on this monster. */
+    void struckBy(Entity e, Player by) {
+        BossFight f = fight(e);
+        if (f != null) {
+            f.struck(by);
+        }
+    }
+
+    public boolean isWard(Entity e) {
+        return wards.containsKey(e.getUniqueId());
+    }
+
+    void wardStruck(Entity ward, Player by) {
+        BossFight f = wards.get(ward.getUniqueId());
+        if (f != null) {
+            f.wardStruck(ward, by);
+        }
+    }
+
+    void wardRaised(Entity ward, BossFight fight) {
+        wards.put(ward.getUniqueId(), fight);
+    }
+
+    void wardGone(Entity ward) {
+        wards.remove(ward.getUniqueId());
     }
 
     /** Takes one of the plugin's own out of the world. */

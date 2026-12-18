@@ -247,6 +247,10 @@ public final class ShopMenu implements RpgMenu {
         if (stack == null || stack.isEmpty()) {
             return;
         }
+        if (dev.minigame.rpg.season.FestivalItems.festive(stack)) {
+            player.sendRichMessage("<gray>Merchants don't take festival things. Spend tokens with <white>/event</white>.");
+            return;
+        }
         String id = stack.getType().getKey().toString();
         if (!market.has(id)) {
             return; // every real item is registered at startup

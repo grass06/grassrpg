@@ -72,6 +72,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     /** The faction id ordinary village NPCs regard the player by, until they belong to a kingdom. */
     private static final String VILLAGE_FACTION = "village";
     private dev.minigame.rpg.monster.Monsters monsters;
+    private Festival festival;
     private dev.minigame.rpg.monster.Lairs lairs;
     private dev.minigame.rpg.carriage.Carriages carriages;
     private CrownLedger ledger;
@@ -294,6 +295,13 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         scheduler.runTaskTimer(this, quests::tick, 20L, 20L);
         scheduler.runTaskTimer(this, wilds::refresh, 100L, 100L);
         scheduler.runTaskTimer(this, combat::sweep, 1200L, 1200L);
+        festival = new Festival(this, monsters, fighters, kingdoms);
+        getServer().getPluginManager().registerEvents(festival, this);
+        var event = getCommand("event");
+        if (event != null) {
+            event.setExecutor(festival);
+        }
+        scheduler.runTaskTimer(this, festival::tick, 20L, 20L);
     }
 
     /** The chest in a lair stays shut until those who guard it are gone. */
@@ -319,6 +327,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
         if (crownWars != null) {
             crownWars.close();
+        }
+        if (festival != null) {
+            festival.stop();
         }
         if (monsters != null) {
             monsters.clear(getServer().getWorlds());

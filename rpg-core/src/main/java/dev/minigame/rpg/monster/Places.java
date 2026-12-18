@@ -11,13 +11,13 @@ import java.util.List;
 import java.util.Set;
 
 /** Finding room to stand. */
-final class Places {
+public final class Places {
 
     private Places() {
     }
 
     /** The nearest height at which someone could stand here, or null if there's none within 8 blocks. */
-    static Location standing(Location near) {
+    public static Location standing(Location near) {
         World w = near.getWorld();
         int x = near.getBlockX();
         int z = near.getBlockZ();

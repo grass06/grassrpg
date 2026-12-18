@@ -35,7 +35,7 @@ public final class GuiFont {
     }
 
     /** True for players on phones and consoles: Geyser gives them these ids, and can't show the pack's font. */
-    static boolean plain(java.util.UUID player) {
+    public static boolean plain(java.util.UUID player) {
         return player.getMostSignificantBits() == 0;
     }
 
@@ -55,7 +55,7 @@ public final class GuiFont {
     }
 
     /** Title for any other small screen, written on a scroll. */
-    static Component scrollTitle(String label) {
+    public static Component scrollTitle(String label) {
         return panel(Panel.GENERIC)
                 .append(Component.text(space(MIDDLE - width(label) / 2)).font(GUI_FONT))
                 .append(Component.text(label, NamedTextColor.DARK_GRAY).font(PLAIN_FONT));
