@@ -28,6 +28,10 @@ commands:
     description: The season's festival, its hordes and its stall
     usage: /event
     aliases: [festival]
+  shop:
+    description: Your shops and till, and finding other players' shops
+    usage: /shop [collect|fund <amount>|list|find <item>]
+    aliases: [shops]
   gc:
     description: Talk to your guild
     usage: /gc <message>

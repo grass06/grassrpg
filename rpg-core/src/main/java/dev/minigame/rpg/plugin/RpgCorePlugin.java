@@ -60,6 +60,8 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
     private ConversationManager conversations;
     private ReputationService reputation;
     private SqliteWorldStore worldStore;
+    private PlayerShops playerShops;
+    private boolean shopsLoaded;
     /** The shared market every merchant trades against. */
     private final dev.minigame.rpg.economy.Market market = dev.minigame.rpg.economy.Goods.newMarket();
     private BukkitTask marketTask;
@@ -172,7 +174,25 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         }
 
         ledger = new CrownLedger(getDataFolder().toPath().resolve("crowns.yml"), getLogger());
-        getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars, spawnZone, guilds, ledger), this);
+        playerShops = new PlayerShops(this, profiles, kingdoms, claims);
+        if (worldStore != null) {
+            try {
+                playerShops.restore(worldStore.loadShops(), worldStore.loadTills());
+                shopsLoaded = true;
+                getLogger().info("Loaded " + playerShops.count() + " player shop(s).");
+            } catch (RuntimeException e) {
+                // Saving now would write an empty list over everyone's shops and tills.
+                getLogger().log(java.util.logging.Level.SEVERE, "Could not load the player shops; they won't be saved this run.", e);
+            }
+        }
+        getServer().getPluginManager().registerEvents(playerShops, this);
+        var shopCommand = getCommand("shop");
+        if (shopCommand != null) {
+            shopCommand.setExecutor(playerShops);
+            shopCommand.setTabCompleter(playerShops);
+        }
+        getServer().getPluginManager().registerEvents(new KingdomListener(kingdoms, claims, wars, spawnZone, guilds, ledger,
+                b -> playerShops.at(b) != null), this);
         for (String name : new String[] {"guild", "gc"}) {
             var cmd = getCommand(name);
             if (cmd != null) {
@@ -396,6 +416,9 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
             save("kingdoms", () -> worldStore.save(kingdoms, claims, wars, titles, reputation));
             save("guilds", () -> worldStore.saveGuilds(guilds));
             save("market", () -> worldStore.saveMarket(market));
+            if (shopsLoaded) {
+                save("player shops", () -> worldStore.saveShops(playerShops.records(), playerShops.tills()));
+            }
             if (lairsLoaded) {
                 save("lairs", () -> worldStore.saveLairs(lairs.snapshot()));
             }

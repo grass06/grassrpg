@@ -76,8 +76,11 @@ final class KingdomListener implements Listener {
     private final SpawnZone spawn;
     private final GuildService guilds;
     private final CrownLedger ledger;
+    private final java.util.function.Predicate<Block> shop;
 
-    KingdomListener(KingdomService kingdoms, ClaimMap claims, WarService wars, SpawnZone spawn, GuildService guilds, CrownLedger ledger) {
+    KingdomListener(KingdomService kingdoms, ClaimMap claims, WarService wars, SpawnZone spawn, GuildService guilds, CrownLedger ledger,
+                    java.util.function.Predicate<Block> shop) {
+        this.shop = shop;
         this.ledger = ledger;
         this.spawn = spawn;
         this.guilds = guilds;
@@ -152,8 +155,8 @@ final class KingdomListener implements Listener {
     @EventHandler(priority = EventPriority.LOW)
     public void onOpenContainer(PlayerInteractEvent e) {
         Block block = e.getClickedBlock();
-        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || block == null || !holdsThings(block)) {
-            return;
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || block == null || !holdsThings(block) || shop.test(block)) {
+            return; // a player's shop deals with its own visitors
         }
         if (!allowed(e.getPlayer(), block.getLocation())) {
             e.setCancelled(true);

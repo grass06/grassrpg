@@ -539,6 +539,101 @@ public final class SqliteWorldStore implements AutoCloseable {
         market.restore(new dev.minigame.rpg.economy.Market.Snapshot(mults, inflation));
     }
 
+    private static final String[] SHOPS = {"""
+            CREATE TABLE IF NOT EXISTS player_shops (world TEXT NOT NULL, sign_x INTEGER NOT NULL, sign_y INTEGER NOT NULL,
+                sign_z INTEGER NOT NULL, chest_x INTEGER NOT NULL, chest_y INTEGER NOT NULL, chest_z INTEGER NOT NULL,
+                owner TEXT NOT NULL, mode TEXT NOT NULL, lot INTEGER NOT NULL, price INTEGER NOT NULL, kind BLOB NOT NULL,
+                stock INTEGER NOT NULL, PRIMARY KEY (world, sign_x, sign_y, sign_z))""", """
+            CREATE TABLE IF NOT EXISTS shop_tills (owner TEXT PRIMARY KEY, copper INTEGER NOT NULL)"""};
+
+    /** Persists every player shop and till (whole-table rewrite). */
+    public synchronized void saveShops(java.util.Collection<dev.minigame.rpg.shop.ShopRecord> shops, Map<UUID, Long> tills) {
+        try {
+            connection.setAutoCommit(false);
+            try (Statement st = connection.createStatement()) {
+                for (String table : SHOPS) {
+                    st.executeUpdate(table);
+                }
+                st.executeUpdate("DELETE FROM player_shops");
+                st.executeUpdate("DELETE FROM shop_tills");
+            }
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "INSERT OR REPLACE INTO player_shops VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                 PreparedStatement pt = connection.prepareStatement("INSERT INTO shop_tills VALUES (?, ?)")) {
+                for (var s : shops) {
+                    ps.setString(1, s.world());
+                    ps.setInt(2, s.signX());
+                    ps.setInt(3, s.signY());
+                    ps.setInt(4, s.signZ());
+                    ps.setInt(5, s.chestX());
+                    ps.setInt(6, s.chestY());
+                    ps.setInt(7, s.chestZ());
+                    ps.setString(8, s.owner().toString());
+                    ps.setString(9, s.mode().name());
+                    ps.setInt(10, s.lot());
+                    ps.setLong(11, s.price());
+                    ps.setBytes(12, s.kind());
+                    ps.setInt(13, s.stock());
+                    ps.addBatch();
+                }
+                for (var e : tills.entrySet()) {
+                    pt.setString(1, e.getKey().toString());
+                    pt.setLong(2, e.getValue());
+                    pt.addBatch();
+                }
+                ps.executeBatch();
+                pt.executeBatch();
+            }
+            connection.commit();
+        } catch (SQLException e) {
+            rollbackQuietly();
+            throw new IllegalStateException("Could not save the player shops", e);
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // connection is unusable anyway
+            }
+        }
+    }
+
+    public synchronized java.util.List<dev.minigame.rpg.shop.ShopRecord> loadShops() {
+        java.util.List<dev.minigame.rpg.shop.ShopRecord> out = new java.util.ArrayList<>();
+        try (Statement st = connection.createStatement()) {
+            for (String table : SHOPS) {
+                st.executeUpdate(table);
+            }
+            try (ResultSet rs = st.executeQuery("SELECT * FROM player_shops")) {
+                while (rs.next()) {
+                    out.add(new dev.minigame.rpg.shop.ShopRecord(rs.getString(1), rs.getInt(2), rs.getInt(3), rs.getInt(4),
+                            rs.getInt(5), rs.getInt(6), rs.getInt(7), UUID.fromString(rs.getString(8)),
+                            dev.minigame.rpg.shop.ShopOffer.Mode.valueOf(rs.getString(9)), rs.getInt(10), rs.getLong(11),
+                            rs.getBytes(12), rs.getInt(13)));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not load the player shops", e);
+        }
+        return out;
+    }
+
+    public synchronized Map<UUID, Long> loadTills() {
+        Map<UUID, Long> out = new HashMap<>();
+        try (Statement st = connection.createStatement()) {
+            for (String table : SHOPS) {
+                st.executeUpdate(table);
+            }
+            try (ResultSet rs = st.executeQuery("SELECT owner, copper FROM shop_tills")) {
+                while (rs.next()) {
+                    out.put(UUID.fromString(rs.getString(1)), rs.getLong(2));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not load the shop tills", e);
+        }
+        return out;
+    }
+
     @Override
     public synchronized void close() {
         try {

@@ -143,4 +143,27 @@ class SqliteWorldStoreTest {
         assertEquals(market.price("minecraft:bread"), reloaded.price("minecraft:bread"));
         assertEquals(market.inflationIndex(), reloaded.inflationIndex(), 1e-12);
     }
+
+    @Test
+    void playerShopsAndTillsSurviveARestart(@TempDir Path dir) {
+        UUID owner = UUID.randomUUID();
+        var shop = new dev.minigame.rpg.shop.ShopRecord("world", 1, 64, 2, 1, 64, 3, owner,
+                dev.minigame.rpg.shop.ShopOffer.Mode.BUY, 16, 500, new byte[] {1, 2, 3}, 40);
+        try (SqliteWorldStore store = new SqliteWorldStore(dir.resolve("world.db"))) {
+            store.saveShops(java.util.List.of(shop), java.util.Map.of(owner, 1234L));
+        }
+        try (SqliteWorldStore store = new SqliteWorldStore(dir.resolve("world.db"))) {
+            var shops = store.loadShops();
+            assertEquals(1, shops.size());
+            var back = shops.get(0);
+            assertEquals(owner, back.owner());
+            assertEquals(dev.minigame.rpg.shop.ShopOffer.Mode.BUY, back.mode());
+            assertEquals(16, back.lot());
+            assertEquals(500, back.price());
+            assertEquals(3, back.chestZ());
+            assertEquals(40, back.stock());
+            assertArrayEquals(new byte[] {1, 2, 3}, back.kind());
+            assertEquals(java.util.Map.of(owner, 1234L), store.loadTills());
+        }
+    }
 }
