@@ -3,6 +3,7 @@ package dev.minigame.rpg.carriage;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -22,7 +23,6 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
-import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -156,6 +156,8 @@ public final class Carriages implements Listener, TabExecutor {
 
     // ------------------------------------------------------------- clicks
 
+    private final Map<UUID, Long> clickedAt = new java.util.concurrent.ConcurrentHashMap<>();
+
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onClick(PlayerInteractEntityEvent e) {
         if (!isPart(e.getRightClicked())) {
@@ -165,6 +167,11 @@ public final class Carriages implements Listener, TabExecutor {
         Player p = e.getPlayer();
         Carriage c = whose(e.getRightClicked());
         if (c == null || e.getHand() != EquipmentSlot.HAND || p.getGameMode() == GameMode.SPECTATOR) {
+            return;
+        }
+        // One click can come as both kinds of event (the "at" kind reaches this handler too), or as only one.
+        long tick = Bukkit.getCurrentTick();
+        if (clickedAt.put(p.getUniqueId(), tick) instanceof Long last && last == tick) {
             return;
         }
         boolean aboard = c.carries(p);
@@ -187,14 +194,6 @@ public final class Carriages implements Listener, TabExecutor {
             hint(p, "W and S to drive, A and D to steer, sprint to gallop, sneak to get off.", NamedTextColor.GOLD);
         } else {
             hint(p, "Sneak to get off.", NamedTextColor.GOLD);
-        }
-    }
-
-    /** Some entities answer this one instead. */
-    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
-    public void onClickAt(PlayerInteractAtEntityEvent e) {
-        if (isPart(e.getRightClicked())) {
-            e.setCancelled(true);
         }
     }
 
@@ -298,6 +297,7 @@ public final class Carriages implements Listener, TabExecutor {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer();
+        clickedAt.remove(p.getUniqueId());
         carriages.values().stream().filter(c -> c.carries(p)).findFirst().ifPresent(c -> {
             Location at = c.beside(p);
             p.leaveVehicle();
