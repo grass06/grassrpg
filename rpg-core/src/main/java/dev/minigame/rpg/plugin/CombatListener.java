@@ -74,6 +74,11 @@ final class CombatListener implements Listener {
     private final QuestDesk quests;
     private final Fighter fighters;
     private final Fatigue fatigue = new Fatigue();
+
+    /** The share of the reward a kill by {@code p} here earns, as far as farming one spot goes. */
+    double fatigue(Player p, double x, double z) {
+        return fatigue.peek(p.getUniqueId(), x, z, System.currentTimeMillis());
+    }
     private final Map<UUID, Fight> fights = new HashMap<>();
     private final Map<UUID, Long> ready = new HashMap<>();
     /** How the blow being dealt right now was cast, if it isn't a plain one. */

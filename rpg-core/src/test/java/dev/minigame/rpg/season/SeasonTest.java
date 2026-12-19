@@ -57,4 +57,17 @@ class SeasonTest {
         assertTrue(BossStages.wards(1) <= 3);
         assertEquals(5, BossStages.wards(20));
     }
+
+    @Test
+    void tokensFollowWhatAKillIsWorth() {
+        double weak = TokenOdds.of(1, 1, 1);
+        double usual = TokenOdds.of(20, 1, 1);
+        assertTrue(weak <= 0.01, "monsters by the city hardly drop any: " + weak);
+        assertTrue(usual > 0.04 && usual < 0.06, "a level 20 zombie about one in twenty: " + usual);
+        assertTrue(TokenOdds.of(20, 1, 0.1) < usual / 5, "a farmed-out spot or far weaker prey drop few");
+        assertEquals(TokenOdds.MOST, TokenOdds.of(60, 3, 1), "and never more than this");
+        // Over many kills a token adds about a fifth to the coins hunting brings.
+        double coins = dev.minigame.rpg.monster.Scaling.coins(20, 1);
+        assertEquals(0.2, usual * 60 / coins, 0.03);
+    }
 }

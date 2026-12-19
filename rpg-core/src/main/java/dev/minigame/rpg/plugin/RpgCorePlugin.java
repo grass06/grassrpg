@@ -315,7 +315,7 @@ public final class RpgCorePlugin extends JavaPlugin implements Listener {
         scheduler.runTaskTimer(this, quests::tick, 20L, 20L);
         scheduler.runTaskTimer(this, wilds::refresh, 100L, 100L);
         scheduler.runTaskTimer(this, combat::sweep, 1200L, 1200L);
-        festival = new Festival(this, monsters, fighters, kingdoms);
+        festival = new Festival(this, monsters, fighters, kingdoms, combat);
         getServer().getPluginManager().registerEvents(festival, this);
         var event = getCommand("event");
         if (event != null) {

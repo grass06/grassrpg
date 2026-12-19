@@ -33,6 +33,16 @@ public final class Fatigue {
         return here < FREE ? 1 : Math.max(0.1, 1 - (here - FREE + 1) * 0.05);
     }
 
+    /** The share a kill here would earn, without counting it. */
+    public double peek(UUID player, double x, double z, long now) {
+        Deque<Kill> recent = kills.get(player);
+        if (recent == null) {
+            return 1;
+        }
+        long here = recent.stream().filter(k -> now - k.at <= FADES_MS && Math.hypot(k.x - x, k.z - z) <= NEAR).count();
+        return here < FREE ? 1 : Math.max(0.1, 1 - (here - FREE + 1) * 0.05);
+    }
+
     public void forget(UUID player) {
         kills.remove(player);
     }

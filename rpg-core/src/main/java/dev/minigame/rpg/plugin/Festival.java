@@ -10,6 +10,8 @@ import dev.minigame.rpg.monster.MonsterKind;
 import dev.minigame.rpg.monster.Monsters;
 import dev.minigame.rpg.season.FestivalItems;
 import dev.minigame.rpg.season.Season;
+import dev.minigame.rpg.season.TokenOdds;
+import dev.minigame.rpg.monster.Scaling;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -52,7 +54,6 @@ import java.util.function.Function;
 final class Festival implements Listener, CommandExecutor {
 
     /** Share of the plugin's own monsters that carry a token. */
-    private static final double TOKEN_ODDS = 0.06;
     private static final int BOSS_TOKENS = 5;
     private static final long FIRST_MS = 20 * 60_000L;
     private static final long EVERY_MS = 60 * 60_000L;
@@ -67,7 +68,7 @@ final class Festival implements Listener, CommandExecutor {
 
     private static final List<Reward> REWARDS = List.of(
             new Reward(11, 40, "the season's hat", FestivalItems::hat, 0),
-            new Reward(12, 12, "a golden apple", t -> new ItemStack(Material.GOLDEN_APPLE), 0),
+            new Reward(12, 15, "a golden apple", t -> new ItemStack(Material.GOLDEN_APPLE), 0),
             new Reward(13, 8, "five bottles o' enchanting", t -> new ItemStack(Material.EXPERIENCE_BOTTLE, 5), 0),
             new Reward(14, 4, "sixteen fireworks", t -> new ItemStack(Material.FIREWORK_ROCKET, 16), 0),
             new Reward(15, 10, "a purse of five silver", t -> null, 500));
@@ -77,10 +78,12 @@ final class Festival implements Listener, CommandExecutor {
     private final Fighter fighters;
     private final KingdomService kingdoms;
     private final Random rng = new Random();
+    private final CombatListener combat;
     private Invasion invasion;
     private long nextInvasion = System.currentTimeMillis() + FIRST_MS;
 
-    Festival(Plugin plugin, Monsters monsters, Fighter fighters, KingdomService kingdoms) {
+    Festival(Plugin plugin, Monsters monsters, Fighter fighters, KingdomService kingdoms, CombatListener combat) {
+        this.combat = combat;
         this.plugin = plugin;
         this.monsters = monsters;
         this.fighters = fighters;
@@ -168,9 +171,16 @@ final class Festival implements Listener, CommandExecutor {
         boolean boss = monsters.kind(mob).filter(MonsterKind::isBoss).isPresent();
         if (boss) {
             e.getDrops().add(FestivalItems.tokens(now(), BOSS_TOKENS));
-        } else if (rng.nextDouble() < TOKEN_ODDS) {
+        } else if (rng.nextDouble() < odds(mob.getKiller(), mob)) {
             e.getDrops().add(FestivalItems.tokens(now(), 1));
         }
+    }
+
+    /** The killer's chance of a token: less for prey far below them and for a farmed-out spot. */
+    private double odds(Player killer, Mob mob) {
+        int level = monsters.level(mob);
+        double worth = Scaling.worth(fighters.best(killer), level) * combat.fatigue(killer, mob.getX(), mob.getZ());
+        return TokenOdds.of(level, monsters.weight(mob), worth);
     }
 
     @EventHandler(ignoreCancelled = true)
