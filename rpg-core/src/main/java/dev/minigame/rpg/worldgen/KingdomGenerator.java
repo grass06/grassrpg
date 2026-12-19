@@ -54,14 +54,19 @@ public final class KingdomGenerator {
 
     /** @param districts how many there are around the inner one */
     public static CityLayout layout(long kingdomSeed, boolean capital, int x, int z, int oldCastle, int districts) {
+        return layout(kingdomSeed, capital, x, z, oldCastle, districts, dev.minigame.rpg.kingdom.City.PLAN);
+    }
+
+    /** @param plan how the plots are dealt out, see {@link dev.minigame.rpg.kingdom.City#plan()} */
+    public static CityLayout layout(long kingdomSeed, boolean capital, int x, int z, int oldCastle, int districts, int plan) {
         Blueprint bp = capital ? forLevel(kingdomSeed, Math.max(1, oldCastle))
                 : forTown(kingdomSeed, x, z, Math.max(1, oldCastle));
         long own = kingdomSeed * 31 + x * 0x9E3779B97F4A7C15L + z * 0xC2B2AE3D27D4EB4FL;
         if (oldCastle > 0) {
-            return new CityLayout(bp.footprintHalfWidth(), bp.footprintHalfLength(), bp.gate(), own, districts);
+            return new CityLayout(bp.footprintHalfWidth(), bp.footprintHalfLength(), bp.gate(), own, districts, plan);
         }
         Random r = new Random(own);
-        return new CityLayout(10 + r.nextInt(3), 10 + r.nextInt(3), bp.gate(), own, districts);
+        return new CityLayout(10 + r.nextInt(3), 10 + r.nextInt(3), bp.gate(), own, districts, plan);
     }
 
     public static Blueprint generate(long seed, int areaChunks) {

@@ -159,4 +159,41 @@ class CityLayoutTest {
             }
         }
     }
+
+    @Test
+    void guardhousesInABigCityDoNotStandInARow() {
+        for (GateSide gate : GateSide.values()) {
+            CityLayout staggered = new CityLayout(11, 11, gate, 7L, 5, City.PLAN);
+            CityLayout old = new CityLayout(11, 11, gate, 7L, 5, 0);
+            assertTrue(neighbours(old) >= 3, "the old way lined them up from the gate: " + neighbours(old));
+            assertEquals(0, neighbours(staggered), gate.toString());
+            assertEquals(old.plots().size(), staggered.plots().size(), "only what is built where changes");
+        }
+        CityLayout old = new CityLayout(13, 10, GateSide.EAST, 3L, 4, 0);
+        CityLayout now = new CityLayout(13, 10, GateSide.EAST, 3L, 4, City.PLAN);
+        assertEquals(kinds(old), kinds(now), "the same buildings, only moved about");
+    }
+
+    private static Map<Kind, Long> kinds(CityLayout layout) {
+        return layout.plots().stream().collect(Collectors.groupingBy(Plot::kind, Collectors.counting()));
+    }
+
+    /** Guardhouses next to another one, a street apart at most. */
+    private static long neighbours(CityLayout layout) {
+        List<Plot> guards = layout.plots().stream().filter(p -> p.kind() == Kind.GUARDHOUSE && p.id() >= 0).toList();
+        return guards.stream().filter(a -> guards.stream().anyMatch(b -> b != a
+                && Math.abs((a.x1() + a.x2()) - (b.x1() + b.x2())) / 2 <= 14
+                && Math.abs((a.z1() + a.z2()) - (b.z1() + b.z2())) / 2 <= 14)).count();
+    }
+
+    @Test
+    void aCityKeepsHowItsPlotsWereDealt() {
+        City now = new City("Avalon", "world", 10, 64, -20, 5, 0, 4, Map.of(3, 70));
+        assertEquals(City.PLAN, now.plan());
+        assertEquals(now, City.stored("Avalon", "world", 10, 64, -20, 5, now.layoutText()));
+        City before = City.stored("Avalon", "world", 10, 64, -20, 4, "0;3:70;4");
+        assertEquals(0, before.plan(), "cities saved before keep the old dealing");
+        assertEquals("0;3:70;4", before.layoutText());
+        assertEquals(0, before.expanded().with(5, 71).plan());
+    }
 }

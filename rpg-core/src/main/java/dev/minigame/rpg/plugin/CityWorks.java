@@ -107,9 +107,9 @@ public final class CityWorks {
 
     /** The map of a city, which needn't have been founded yet. */
     public static CityLayout layout(Kingdom k, City c, boolean capital) {
-        String key = k.id() + " " + capital + " " + c.x() + " " + c.z() + " " + c.oldCastle() + " " + c.districts();
+        String key = k.id() + " " + capital + " " + c.x() + " " + c.z() + " " + c.oldCastle() + " " + c.districts() + " " + c.plan();
         synchronized (LAYOUTS) {
-            return LAYOUTS.computeIfAbsent(key, n -> KingdomGenerator.layout(seed(k), capital, c.x(), c.z(), c.oldCastle(), c.districts()));
+            return LAYOUTS.computeIfAbsent(key, n -> KingdomGenerator.layout(seed(k), capital, c.x(), c.z(), c.oldCastle(), c.districts(), c.plan()));
         }
     }
 

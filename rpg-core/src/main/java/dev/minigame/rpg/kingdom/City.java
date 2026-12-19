@@ -15,10 +15,16 @@ import java.util.stream.Collectors;
  *
  * @param oldCastle size (1-5) of a castle from before cities had streets and houses, 0 for any other
  * @param districts how many rings of buildings lie outside the inner one; 1 for what players build
+ * @param plan      how its plots were dealt out: 0 for cities laid out before each outer district started
+ *                  at a different building, so that they keep matching what was built; {@link #PLAN} otherwise
  * @param built     the parts of the city that stand, by their number in its layout, with the height
  *                  of their floor. A part is only ever built once, even if players tear it down
  */
-public record City(String name, String world, int x, int y, int z, int level, int oldCastle, int districts, Map<Integer, Integer> built) {
+public record City(String name, String world, int x, int y, int z, int level, int oldCastle, int districts, int plan,
+                   Map<Integer, Integer> built) {
+
+    /** How plots are dealt out in cities laid out now. */
+    public static final int PLAN = 1;
 
     /** Price of reaching level 2, 3, ... */
     private static final Money[] COSTS = {
@@ -45,6 +51,11 @@ public record City(String name, String world, int x, int y, int z, int level, in
         this(name, world, x, y, z, level, oldCastle, 1, built);
     }
 
+    /** A city laid out now. */
+    public City(String name, String world, int x, int y, int z, int level, int oldCastle, int districts, Map<Integer, Integer> built) {
+        this(name, world, x, y, z, level, oldCastle, districts, PLAN, built);
+    }
+
     public static City founded(String name, String world, int x, int y, int z) {
         return new City(name, world, x, y, z, 1, 0, Map.of());
     }
@@ -58,14 +69,14 @@ public record City(String name, String world, int x, int y, int z, int level, in
         if (level >= MAX_LEVEL) {
             throw new IllegalStateException(name + " is already fully grown");
         }
-        return new City(name, world, x, y, z, level + 1, oldCastle, districts, built);
+        return new City(name, world, x, y, z, level + 1, oldCastle, districts, plan, built);
     }
 
     /** {@link #oldCastle} and {@link #built} as text for storage, e.g. {@code 0;3:64,4:65}. */
     public String layoutText() {
         return oldCastle + ";" + built.entrySet().stream().sorted(Map.Entry.comparingByKey())
                 .map(e -> e.getKey() + ":" + e.getValue()).collect(Collectors.joining(","))
-                + (districts > 1 ? ";" + districts : "");
+                + (districts > 1 || plan > 0 ? ";" + districts : "") + (plan > 0 ? ";" + plan : "");
     }
 
     /**
@@ -75,7 +86,7 @@ public record City(String name, String world, int x, int y, int z, int level, in
     public static City stored(String name, String world, int x, int y, int z, int level, String layoutText) {
         int at = Math.max(1, Math.min(MAX_LEVEL, level));
         if (layoutText == null) {
-            return new City(name, world, x, y, z, at, at, Map.of());
+            return new City(name, world, x, y, z, at, at, 1, 0, Map.of());
         }
         String[] halves = layoutText.split(";");
         Map<Integer, Integer> built = new HashMap<>();
@@ -86,14 +97,14 @@ public record City(String name, String world, int x, int y, int z, int level, in
             }
         }
         return new City(name, world, x, y, z, at, Integer.parseInt(halves[0]),
-                halves.length > 2 ? Integer.parseInt(halves[2]) : 1, built);
+                halves.length > 2 ? Integer.parseInt(halves[2]) : 1, halves.length > 3 ? Integer.parseInt(halves[3]) : 0, built);
     }
 
     /** This city with one more part standing. */
     public City with(int part, int floorY) {
         Map<Integer, Integer> more = new HashMap<>(built);
         more.put(part, floorY);
-        return new City(name, world, x, y, z, level, oldCastle, districts, more);
+        return new City(name, world, x, y, z, level, oldCastle, districts, plan, more);
     }
 
     /** True if a city centred on this spot would crowd this one. */

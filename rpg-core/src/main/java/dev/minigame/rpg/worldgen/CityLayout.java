@@ -76,6 +76,7 @@ public final class CityLayout {
     private final long seed;
     /** Districts around the inner one. */
     private final int outer;
+    private final int plan;
     private final List<Plot> plots;
     private final Map<Cell, Integer> streets = new LinkedHashMap<>();
 
@@ -90,10 +91,20 @@ public final class CityLayout {
 
     /** @param outer how many districts lie around the inner one, at least one */
     public CityLayout(int castleX, int castleZ, GateSide gate, long seed, int outer) {
+        this(castleX, castleZ, gate, seed, outer, dev.minigame.rpg.kingdom.City.PLAN);
+    }
+
+    /**
+     * @param plan 0 to deal plots strictly in list order, as cities laid out before were (which put
+     *             each district's guardhouse in a row down the road from the gate); 1 to keep buildings of a
+     *             kind from standing side by side
+     */
+    public CityLayout(int castleX, int castleZ, GateSide gate, long seed, int outer, int plan) {
         if (outer < 1) {
             throw new IllegalArgumentException("outer districts: " + outer);
         }
         this.outer = outer;
+        this.plan = plan;
         this.castleX = castleX;
         this.castleZ = castleZ;
         this.gate = gate;
@@ -137,11 +148,53 @@ public final class CityLayout {
             return dx * dx + dz * dz;
         }).thenComparingInt(Plot::x1).thenComparingInt(Plot::z1));
         int early = level == 1 ? FIRST : ring.size() / 2;
+        List<Kind> dealt = new ArrayList<>();
+        for (int i = 0; i < ring.size(); i++) {
+            dealt.add(kinds[i % kinds.length]);
+        }
         for (int i = 0; i < ring.size(); i++) {
             Plot p = ring.get(i);
-            all.add(new Plot(all.size(), kinds[i % kinds.length], p.x1, p.z1, p.x2, p.z2, p.front,
-                    i < early ? level : level + 1));
+            if (plan > 0) {
+                // A building that would stand next to another of its kind swaps with the first later one that
+                // won't, built at the same level if it can be; every district dealt alike had lined them up from the gate.
+                int end = i < early ? Math.min(early, ring.size()) : ring.size();
+                int q = fitting(all, p, dealt, i, end);
+                if (q < 0) {
+                    q = fitting(all, p, dealt, end, ring.size());
+                }
+                if (q >= 0) {
+                    java.util.Collections.swap(dealt, i, q);
+                }
+            }
+            all.add(new Plot(all.size(), dealt.get(i), p.x1, p.z1, p.x2, p.z2, p.front, i < early ? level : level + 1));
         }
+    }
+
+    /** The first of {@code dealt[from..to)} that can stand on {@code p}, or -1. */
+    private static int fitting(List<Plot> placed, Plot p, List<Kind> dealt, int from, int to) {
+        for (int q = from; q < to; q++) {
+            if (!besideItsLike(placed, p, dealt.get(q))) {
+                return q;
+            }
+        }
+        return -1;
+    }
+
+    /** Blocks between the middles of two plots, along each axis, under which they count as side by side. */
+    private static final int BESIDE = 14;
+
+    /** True if a {@code kind} on {@code p} would stand beside one already there; houses and farms never mind. */
+    private static boolean besideItsLike(List<Plot> placed, Plot p, Kind kind) {
+        if (kind == Kind.HOUSE || kind == Kind.FARM) {
+            return false; // fields side by side are only a bigger field
+        }
+        for (Plot o : placed) {
+            if (o.kind == kind && Math.abs((o.x1 + o.x2) - (p.x1 + p.x2)) / 2 <= BESIDE
+                    && Math.abs((o.z1 + o.z2) - (p.z1 + p.z2)) / 2 <= BESIDE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Shares out a stretch of street frontage among as many lots as fit. */
